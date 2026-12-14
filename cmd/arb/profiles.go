@@ -23,8 +23,9 @@ func fingerprint(x Entry) (string, error) {
 			return "", e
 		}
 		local, e := git(dir, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--",
-			":(glob).make/*.mk", ":(glob)*Makefile*", ":(glob)*.mk",
-			":(glob)compose*.yaml", ":(glob)compose*.yml", ":(glob)docker-compose*.yaml", ":(glob)docker-compose*.yml")
+			":(glob)**/.make/**", ":(glob)**/*Makefile*", ":(glob)**/*.mk", ":(glob)**/*.sh", ":(glob)**/Dockerfile*",
+			":(glob)**/compose*.yaml", ":(glob)**/compose*.yml", ":(glob)**/docker-compose*.yaml", ":(glob)**/docker-compose*.yml",
+			":(exclude,glob)**/vendor/**", ":(exclude,glob)**/node_modules/**")
 		if e != nil {
 			return "", e
 		}
@@ -34,8 +35,10 @@ func fingerprint(x Entry) (string, error) {
 			if p == "" {
 				continue
 			}
-			base := strings.ToLower(filepath.Base(p))
-			if !(strings.Contains(base, "makefile") || strings.HasPrefix(p, ".make/") || strings.HasPrefix(p, "scripts/") || strings.HasPrefix(p, "docker/") || strings.HasPrefix(base, "compose") || strings.HasPrefix(base, "docker-compose") || strings.HasPrefix(base, "dockerfile") || strings.HasSuffix(base, ".sh") || strings.HasSuffix(base, ".mk") || base == "arboretum.toml") {
+			if !recipeFile(p) {
+				continue
+			}
+			if info, e := os.Stat(filepath.Join(dir, p)); e == nil && !info.Mode().IsRegular() {
 				continue
 			}
 			b, e := os.ReadFile(filepath.Join(dir, p))
@@ -48,6 +51,24 @@ func fingerprint(x Entry) (string, error) {
 	}
 	return digest(strings.Join(parts, "\n")), nil
 }
+
+// recipeFile reports whether a path can change what recipes execute, at any depth of the checkout.
+func recipeFile(p string) bool {
+	dirs := strings.Split(filepath.ToSlash(filepath.Dir(p)), "/")
+	for _, d := range dirs {
+		if d == "vendor" || d == "node_modules" {
+			return false
+		}
+	}
+	for _, d := range dirs {
+		if d == ".make" || d == "scripts" || d == "docker" {
+			return true
+		}
+	}
+	base := strings.ToLower(filepath.Base(p))
+	return strings.Contains(base, "makefile") || strings.HasPrefix(base, "compose") || strings.HasPrefix(base, "docker-compose") || strings.HasPrefix(base, "dockerfile") || strings.HasSuffix(base, ".sh") || strings.HasSuffix(base, ".mk") || p == "arboretum.toml"
+}
+
 func (a *Engine) trusted(x Entry) error {
 	var approved string
 	if e := a.db.QueryRow("SELECT trust FROM trees WHERE path=?", x.Path).Scan(&approved); e != nil {

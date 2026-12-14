@@ -119,9 +119,10 @@ func TestApprovalAndProfileRecovery(t *testing.T) {
 	must(a.action(primary, "trust", Options{Confirm: hash}))
 	must(a.action(x, "up", Options{Profile: "web"}))
 	must(a.action(x, "down", Options{}))
-	must(os.WriteFile(x.Path+"/.gitignore", []byte("compose.override.yaml\n.make/local.*.mk\n.verify/\n"), 0600))
+	must(os.WriteFile(x.Path+"/.gitignore", []byte("compose.override.yaml\n.make/local.*.mk\n.make/*.sh\n.verify/\n"), 0600))
 	must(os.MkdirAll(x.Path+"/.make", 0700))
-	for _, path := range []string{"compose.override.yaml", ".make/local.dev.mk"} {
+	must(os.MkdirAll(x.Path+"/backend/.make", 0700))
+	for _, path := range []string{"compose.override.yaml", ".make/local.dev.mk", ".make/recipe.sh", "backend/compose.override.yaml", "backend/.make/local.dev.mk"} {
 		file := x.Path + "/" + path
 		must(os.WriteFile(file, []byte("first"), 0600))
 		if a.trusted(x) == nil {

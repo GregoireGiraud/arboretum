@@ -44,7 +44,15 @@ const $=id=>document.getElementById(id)
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 let items=[],selected=new Set(),sort='branch',reverse=false
 const age=t=>!t?'—':new Intl.DateTimeFormat(undefined,{dateStyle:'medium'}).format(t*1000)
-const ago=t=>!t?'—':Math.floor((Date.now()/1000-t)/60)+' min ago'
+function ago(t,now=Math.floor(Date.now()/1000)){
+ if(!t)return '—'
+ const seconds=Math.max(0,now-t)
+ const minutes=Math.floor(seconds/60),hours=Math.floor(minutes/60)
+ if(seconds>48*3600)return Math.floor(hours/24)+'d ago'
+ if(seconds>24*3600)return hours+'h ago'
+ if(seconds>3600)return hours+'h'+String(minutes%60).padStart(2,'0')+'min ago'
+ return minutes+' min ago'
+}
 async function api(data){
  const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
  if(!res.ok)throw Error(await res.text())

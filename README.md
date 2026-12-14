@@ -143,7 +143,7 @@ MIT. The demo kit comes from [AI Tooling](https://gitlab.com/GregoireGiraud/ai-t
 
 ## Recorded examples
 
-[CLI inventory](docs/demo/inventory.webm) · [HTTPS dashboard](docs/demo/dashboard.webm)
+[Watch the CLI and dashboard recordings in PR #1](https://github.com/GregoireGiraud/arboretum/pull/1)
 
 ![Linked checkout details](docs/demo/dashboard.png)
 

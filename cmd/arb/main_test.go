@@ -8,3 +8,15 @@ func TestTopology(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+func TestProfileGraph(t *testing.T) {
+	c := Project{Profiles: map[string]Profile{"qa": {}, "web": {Depends: []string{"qa"}}}}
+	names, err := order(c, "web")
+	if err != nil || len(names) != 2 || names[0] != "qa" || names[1] != "web" {
+		t.Fatal(names, err)
+	}
+	c.Profiles["qa"] = Profile{Depends: []string{"web"}}
+	if _, err := order(c, "web"); err == nil {
+		t.Fatal("cycle accepted")
+	}
+}

@@ -33,6 +33,7 @@ type Profile struct {
 	Up, Down, Status []string
 }
 type Entry struct {
+	Profiles map[string]string
 	Tree
 	Primary                   string
 	ID                        string
@@ -305,6 +306,9 @@ func register(root *cobra.Command) {
 			if op == "dashboard" {
 				return a.dashboard(name)
 			}
+			if op == "prune" && o.Apply && name == "" && !o.All {
+				return errors.New("select a branch or confirm --all")
+			}
 			if op == "doctor" {
 				_, e = git(".", "--version")
 				if e == nil {
@@ -318,6 +322,7 @@ func register(root *cobra.Command) {
 					return e
 				}
 				var failures []error
+				var selected []Entry
 				for i := range rows {
 					x := &rows[i]
 					if o.Repo != "" && x.Project != o.Repo || name != "" && x.Branch != name && x.Path != name {
@@ -338,6 +343,7 @@ func register(root *cobra.Command) {
 					if op != "check" {
 						a.inspect(x)
 					}
+					selected = append(selected, *x)
 					if op == "prune" && o.Apply && x.Reason == "eligible" {
 						failures = append(failures, a.action(*x, op, o))
 					}
@@ -347,7 +353,7 @@ func register(root *cobra.Command) {
 					fmt.Printf("%s %s %s %s %s %s %s\n", x.Project, x.Branch, x.State, x.Agent, x.URL, x.Forge, x.Reason)
 				}
 				if o.JSON {
-					return errors.Join(json.NewEncoder(os.Stdout).Encode(rows), errors.Join(failures...))
+					return errors.Join(json.NewEncoder(os.Stdout).Encode(selected), errors.Join(failures...))
 				}
 				return errors.Join(failures...)
 			}
@@ -373,6 +379,7 @@ func register(root *cobra.Command) {
 			f.BoolVar(&o.NoStart, "no-start", false, "Prepare only")
 			f.BoolVar(&o.GitOnly, "git-only", false, "Skip recipes")
 		case "prune":
+			f.BoolVar(&o.All, "all", false, "Select all eligible checkouts")
 			f.BoolVar(&o.Apply, "apply", false, "Remove eligible checkouts")
 		case "remove":
 			f.StringVar(&o.Confirm, "confirm", "", "Repeat branch name")

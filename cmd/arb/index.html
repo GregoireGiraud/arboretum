@@ -13,7 +13,7 @@ nav{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}details,aside{background:v
 <main><h1>Worktrees</h1><p id="stats"></p>
 <nav><input id="query" type="search" placeholder="Search projects, branches and paths" oninput="draw()">
 <select id="filter" onchange="draw()"><option>All</option><option>Running</option><option>Stopped</option><option>Reserved</option><option>Prunable</option><option>Dirty</option><option>Primary</option><option>Linked</option></select>
-<select id="project" onchange="draw()"></select></nav>
+<select id="profile" onchange="draw()"></select><select id="review" onchange="draw()"><option value="">All reviews</option><option>open</option><option>opened</option><option>merged</option><option>closed</option></select><select id="project" onchange="draw()"></select></nav>
 <nav id="bulk"></nav><div id="log" role="status"></div><section id="rows"></section></main>
 <aside id="detail" hidden></aside>
 <script>
@@ -31,16 +31,18 @@ async function refresh(){
  try{
  items=await api({Op:'list'});selected.clear()
  let projects=[...new Set(items.map(x=>x.project))]
+ const profiles=[...new Set(items.flatMap(x=>Object.keys(x.Profiles||{})))]
+ const pf=$('profile'),last=pf.value;pf.replaceChildren(new Option('All profiles',''),...profiles.map(v=>new Option(v,v)));if(profiles.includes(last))pf.value=last
  const p=$('project'),previous=p.value
  p.replaceChildren(new Option('All projects',''),...projects.map(v=>new Option(v,v)))
  if(projects.includes(previous))p.value=previous
  $('time').textContent='Updated '+new Date().toLocaleTimeString()
- $('stats').textContent=[projects.length+' projects',items.length+' worktrees',items.filter(x=>x.State==='running').length+' running',items.filter(x=>x.Agent).length+' reserved',items.filter(x=>x.Reason==='eligible').length+' prunable'].join('   ·   ')
+ $('stats').textContent=[projects.length+(projects.length===1?' project':' projects'),items.length+' worktrees',items.filter(x=>x.State==='running').length+' running',items.filter(x=>x.Agent).length+' reserved',items.filter(x=>x.Reason==='eligible').length+' prunable'].join('   ·   ')
  draw()
  }catch(e){$('log').textContent=e.message}
 }
 function draw(){
- const visible=items.filter(x=>(!$('project').value||$('project').value===x.project)&&[x.project,x.path,x.branch,x.Agent].join(' ').toLowerCase().includes($('query').value.toLowerCase())&&['All',x.kind,x.Dirty?'Dirty':'',x.Agent?'Reserved':'',x.Reason==='eligible'?'Prunable':'',x.State==='running'?'Running':x.State==='stopped'?'Stopped':''].includes($('filter').value))
+ const visible=items.filter(x=>(!$('profile').value||x.Profiles?.[$('profile').value]==='running')&&(!$('review').value||x.Forge===$('review').value)&&(!$('project').value||$('project').value===x.project)&&[x.project,x.path,x.branch,x.Agent].join(' ').toLowerCase().includes($('query').value.toLowerCase())&&['All',x.kind,x.Dirty?'Dirty':'',x.Agent?'Reserved':'',x.Reason==='eligible'?'Prunable':'',x.State==='running'?'Running':x.State==='stopped'?'Stopped':''].includes($('filter').value))
  selected=new Set([...selected].filter(x=>visible.includes(x)))
  $('bulk').innerHTML=selected.size?selected.size+' selected '+['up','down','release','prune'].map(op=>'<button onclick="act(\''+op+'\',[...selected])">'+op+'</button>').join(''):''
  const cols={branch:'Branch',kind:'Type',Created:'Created',Activity:'Last activity',State:'Profile state',Agent:'Reservation',Forge:'Review',Memory:'Memory',Reason:'Cleanup'}
@@ -60,7 +62,7 @@ function draw(){
 }
 function show(x){
  const panel=$('detail');panel.hidden=false
- panel.innerHTML='<button onclick="this.parentNode.hidden=true">Close</button><h2>'+esc(x.branch)+'</h2><dl>'+Object.entries({Path:x.path,HEAD:x.head,Changes:x.Dirty?'Uncommitted':'Clean',Reservation:x.Agent?x.Agent+' until '+new Date(x.Until*1000).toLocaleString():'Free',Cleanup:x.Reason,Review:x.Forge||'Unknown'}).map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(v)+'</dd>').join('')+'</dl>'
+ panel.innerHTML='<button onclick="this.parentNode.hidden=true">Close</button><h2>'+esc(x.branch)+'</h2><dl>'+Object.entries({Path:x.path,HEAD:x.head,Changes:x.Dirty?'Uncommitted':'Clean',Reservation:x.Agent?x.Agent+' until '+new Date(x.Until*1000).toLocaleString():'Free',Cleanup:x.Reason,Review:x.Forge||'Unknown',Profiles:Object.entries(x.Profiles||{}).map(([k,v])=>k+' · '+v).join(', ')||'None'}).map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(v)+'</dd>').join('')+'</dl>'
  if(x.URL)panel.innerHTML+='<a rel="noopener" target="_blank" href="'+esc(x.URL)+'">Open preview ↗</a>'
  if(x.Managed)for(const op of ['up','down','release','prune','destroy']){
  const btn=document.createElement('button');btn.textContent=op;btn.disabled=op==='prune'&&x.Reason!=='eligible';if(op==='destroy')btn.className='danger'

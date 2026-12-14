@@ -1,0 +1,4 @@
+.tools/
+.verify/
+/bin/
+node_modules/

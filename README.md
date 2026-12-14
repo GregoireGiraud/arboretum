@@ -4,10 +4,10 @@ Manage Git worktrees across local projects from Linux or WSL2. The CLI works ind
 
 ## Build and install
 
-Install Git, GNU Make and Go 1.27.5 or later inside Linux or WSL2. Until the first release, build the development branch in a fresh directory.
+Install Git 2.36 or later, GNU Make and Go 1.27.5 or later inside Linux or WSL2. On Ubuntu 22.04, take Git from `ppa:git-core/ppa`. Until the first release, build `main` in a fresh directory.
 
 ```sh
-git clone --branch feat/v0.1.0 https://github.com/GregoireGiraud/arboretum.git
+git clone https://github.com/GregoireGiraud/arboretum.git
 cd arboretum
 make build
 install -Dm755 bin/arb "$HOME/.local/bin/arb"

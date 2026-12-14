@@ -4,7 +4,10 @@
 
 Install the plugin from AI Tooling as `arboretum@ai-tooling`. Install the matching
 `arb` binary separately and run `arb doctor`. The session reminder requires
-Bash, Python 3 and Git. It only reads local Git metadata in the current repository.
+Bash, Python 3 and Git. On adopted checkouts it calls `arb context` for local
+Git activity and read-only reservation data. A missing, failing or slow CLI
+falls back to a reminder within the two-second session budget. Historical
+Linked checkouts retain their existing Make hook.
 
 | Component | Purpose |
 | --- | --- |

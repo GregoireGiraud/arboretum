@@ -53,9 +53,10 @@ type Entry struct {
 	Memory                    int64
 }
 type Engine struct {
-	db  *sql.DB
-	dir string
-	cfg Config
+	contextOnly bool
+	db          *sql.DB
+	dir         string
+	cfg         Config
 }
 
 func digest(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
@@ -82,7 +83,7 @@ func connect() (*Engine, error) {
 		return nil, e
 	}
 	_, e = db.Exec("CREATE TABLE IF NOT EXISTS approvals(root TEXT PRIMARY KEY, digest TEXT NOT NULL)")
-	return &Engine{db, d, c}, e
+	return &Engine{db: db, dir: d, cfg: c}, e
 }
 func (a *Engine) entries() ([]Entry, error) {
 	rows, e := inventory(a.cfg)
@@ -102,7 +103,9 @@ func (a *Engine) entries() ([]Entry, error) {
 			_, lockErr := os.Stat(filepath.Join(dir, "locked"))
 			x.Locked = lockErr == nil
 			var id string
-			err = a.db.QueryRow("SELECT identity,created,agent,until FROM trees WHERE path=?", t.Path).Scan(&id, &x.Created, &x.Agent, &x.Until)
+			if a.db != nil {
+				err = a.db.QueryRow("SELECT identity,created,agent,until FROM trees WHERE path=?", t.Path).Scan(&id, &x.Created, &x.Agent, &x.Until)
+			}
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return nil, err
 			}
@@ -111,7 +114,7 @@ func (a *Engine) entries() ([]Entry, error) {
 				x.Activity = f.ModTime().Unix()
 			}
 		}
-		if t.Kind == "Linked" {
+		if t.Kind == "Linked" && !a.contextOnly {
 			if n, err := git(t.Path, "rev-list", "--count", "HEAD", "--not", "--remotes"); err == nil {
 				fmt.Sscan(n, &x.Unpublished)
 			}
@@ -119,7 +122,7 @@ func (a *Engine) entries() ([]Entry, error) {
 		if x.Until <= time.Now().Unix() {
 			x.Agent = ""
 		}
-		s, err := git(t.Path, "status", "--porcelain")
+		s, err := git(t.Path, "--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain")
 		x.Dirty = err != nil || s != ""
 		result = append(result, x)
 	}
@@ -156,6 +159,7 @@ func project(p string) (Project, error) {
 type Options struct {
 	Repo, From, Profile, Agent, Confirm string
 	GitOnly, NoStart, JSON, All, Apply  bool
+	ForceRelease                        bool
 	Duration                            time.Duration
 }
 
@@ -294,11 +298,30 @@ func (a *Engine) action(x Entry, op string, o Options) error {
 	if !fresh.Managed || fresh.ID != x.ID || fresh.Head != x.Head {
 		return errors.New("checkout changed")
 	}
-	x = fresh
 	if op == "release" {
-		_, e = a.db.Exec("UPDATE trees SET agent='',until=0 WHERE path=?", x.Path)
-		return e
+		if o.ForceRelease && (fresh.Agent != x.Agent || fresh.Until != x.Until) {
+			return errors.New("reservation changed, refresh before overriding")
+		}
+		if fresh.Agent == "" {
+			return nil
+		}
+		if !o.ForceRelease && o.Agent != fresh.Agent {
+			return errors.New("specify the matching --agent or explicitly override with --force")
+		}
+		result, err := a.db.Exec("UPDATE trees SET agent='',until=0 WHERE path=? AND identity=? AND agent=? AND until=?", x.Path, x.ID, fresh.Agent, fresh.Until)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count != 1 {
+			return errors.New("reservation changed")
+		}
+		return nil
 	}
+	x = fresh
 	if x.Agent != "" && x.Agent != o.Agent && op != "destroy" {
 		return fmt.Errorf("reserved by %s", x.Agent)
 	}
@@ -312,6 +335,10 @@ func (a *Engine) action(x Entry, op string, o Options) error {
 	return a.recipe(x, op, o)
 }
 func register(root *cobra.Command) {
+	root.AddCommand(&cobra.Command{
+		Use: "context", Short: "Summarize local checkout availability without starting services", Args: cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error { return sessionContext() },
+	})
 	for _, op := range strings.Fields("status check advise doctor create reserve release trust bootstrap up down open remove prune dashboard") {
 		o := Options{}
 		cmd := &cobra.Command{Use: op + " [branch]", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
@@ -371,7 +398,7 @@ func register(root *cobra.Command) {
 					}
 					if op == "advise" {
 						if x.Kind == "Primary" {
-							fmt.Println(x.Project, map[bool]string{true: "BUSY", false: "FREE"}[x.Dirty || time.Now().Unix()-x.Activity < 30])
+							fmt.Println(x.Project, availability(*x))
 						}
 						continue
 					}
@@ -414,6 +441,8 @@ func register(root *cobra.Command) {
 		switch op {
 		case "trust":
 			f.StringVar(&o.Confirm, "approve", "", "Reviewed recipe digest")
+		case "release":
+			f.BoolVar(&o.ForceRelease, "force", false, "Manually override the active reservation")
 		case "reserve":
 			f.DurationVar(&o.Duration, "duration", 20*time.Minute, "Lease duration")
 		case "create":

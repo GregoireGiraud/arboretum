@@ -71,13 +71,14 @@ function show(x){
  }
 }
 async function act(Op,targets){
+ if(Op==='release')targets=targets.filter(x=>x.Agent)
  if(Op==='prune')targets=targets.filter(x=>x.Reason==='eligible')
  if(!targets.length)return
  const Profile=['up','down'].includes(Op)?prompt('Profile (blank for default start or full stop)',''):''
  if(Profile===null)return
  const preview=targets.map(x=>x.path+' '+x.Forge+' '+x.head.slice(0,8)+' · '+x.State+' · '+x.Unpublished+' unpublished'+(x.Dirty?' · dirty':'')+(x.Agent?' · '+x.Agent:'')).join('\n')
  const removal=['destroy','prune'].includes(Op)
- if(!confirm(Op+' '+Profile+'?\n'+preview+(removal?'\nArchive evidence, remove services, volumes, local checkout and local branch. Closed reviews may be unmerged.':'')))return
+ if(!confirm((Op==='release'?'Override active reservations and release':Op)+' '+Profile+'?\n'+preview+(removal?'\nArchive evidence, remove services, volumes, local checkout and local branch. Closed reviews may be unmerged.':'')))return
  let Confirm='',Stopped=false
  if(Op==='destroy'){
  Stopped=confirm('I have stopped all sessions. I accept losing local changes and unpublished commits.')
@@ -87,7 +88,7 @@ async function act(Op,targets){
  }
  $('detail').hidden=true;$('log').textContent=''
  for(const x of targets){
- const req={Op,Profile,Path:x.path,Head:x.head,ID:x.ID,Confirm,Stopped}
+ const req={Op,ForceRelease:Op==="release",Owner:x.Agent,Until:x.Until,Profile,Path:x.path,Head:x.head,ID:x.ID,Confirm,Stopped}
  $('log').textContent+=Op+' '+x.branch+'… '
  try{try{await api(req)}catch(e){if(Op==='destroy'&&e.message.startsWith('archive failed:')&&confirm('Archive failed. Permanently discard evidence?'))await api({...req,Skip:true});else throw e}
  $('log').textContent+='done\n'}catch(e){$('log').textContent+=e.message+'\n'}

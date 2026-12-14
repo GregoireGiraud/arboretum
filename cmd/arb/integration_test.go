@@ -44,7 +44,12 @@ func TestLifecycle(t *testing.T) {
 	if e = a.action(x, "reserve", Options{Agent: "two", Duration: time.Minute}); e == nil {
 		t.Fatal("duplicate lease")
 	}
-	if e = a.action(x, "release", Options{}); e != nil {
+	for _, agent := range []string{"", "two"} {
+		if err := a.action(x, "release", Options{Agent: agent}); err == nil {
+			t.Fatal("non-owner released reservation")
+		}
+	}
+	if e = a.action(x, "release", Options{Agent: "one"}); e != nil {
 		t.Fatal(e)
 	}
 	unlock, e := a.lock(x.Path)
@@ -114,6 +119,28 @@ func TestApprovalAndProfileRecovery(t *testing.T) {
 	must(a.action(primary, "trust", Options{Confirm: hash}))
 	must(a.action(x, "up", Options{Profile: "web"}))
 	must(a.action(x, "down", Options{}))
+	must(os.WriteFile(x.Path+"/.gitignore", []byte("compose.override.yaml\n.make/local.*.mk\n.verify/\n"), 0600))
+	must(os.MkdirAll(x.Path+"/.make", 0700))
+	for _, path := range []string{"compose.override.yaml", ".make/local.dev.mk"} {
+		file := x.Path + "/" + path
+		must(os.WriteFile(file, []byte("first"), 0600))
+		if a.trusted(x) == nil {
+			t.Fatal("new override accepted")
+		}
+		hash, err := fingerprint(x)
+		must(err)
+		must(a.action(x, "trust", Options{Confirm: hash}))
+		must(os.WriteFile(file, []byte("changed"), 0600))
+		if a.trusted(x) == nil {
+			t.Fatal("modified override accepted")
+		}
+		must(os.Remove(file))
+	}
+	must(os.MkdirAll(x.Path+"/.verify", 0700))
+	must(os.WriteFile(x.Path+"/.verify/runtime", []byte("runtime"), 0600))
+	must(a.trusted(x))
+	must(os.Remove(x.Path+"/.verify/runtime"))
+	must(os.Remove(x.Path+"/.gitignore"))
 	data, err := os.ReadFile(root + "/operations")
 	must(err)
 	if string(data) != "bootstrap\narb-up-qa\narb-up-web\narb-down-web\narb-down-qa\n" {

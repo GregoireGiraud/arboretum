@@ -47,11 +47,11 @@ arb advise
 arb create feature/search --project cedar --from main --git-only
 arb status --json
 arb reserve feature/search --agent editor-1 --duration 15m
-arb release feature/search
+arb release feature/search --agent editor-1
 arb remove feature/search --confirm feature/search
 ```
 
-Use a full checkout path when branches are ambiguous. A reservation lasts at most twenty minutes. Repeat reserve with the same agent to renew. Pass --agent on operations during the lease. Releasing it does not kill processes or bypass operation locks. Agent names are cooperative identifiers. Activity is estimated from Git's HEAD reflog.
+Use a full checkout path when branches are ambiguous. A reservation lasts at most twenty minutes. Repeat reserve with the same agent to renew. Pass --agent on operations during the lease. Only the matching --agent may release an active reservation. A human can use arb release BRANCH --force or confirm the override in the dashboard. Releasing it does not kill processes or bypass operation locks. Agent names are cooperative identifiers. Activity is estimated from Git's HEAD reflog.
 
 ## Enable environment profiles
 
@@ -98,7 +98,7 @@ Make runs in the Primary. Provide arb-bootstrap and arb-clean for the environmen
 
 Report stopped when inactive. Missing probes yield unknown. Docker statistics use the dev.arboretum.id label or the Compose working directory. Projects own TLS and readiness checks for their previews.
 
-Only approve projects and branches you trust. Recipes run as your user, including status probes. Approval checks known configuration files, Make and shell scripts, scripts/ and docker/ in both checkouts. It cannot cover arbitrary code loaded transitively. Changes require a fresh approval. Arboretum does not sandbox project code.
+Only approve projects and branches you trust. Recipes run as your user, including status probes. Approval checks known configuration files, Make and shell scripts, scripts/ and docker/ in both checkouts. It includes ignored root Compose YAML files, Makefiles and .make/*.mk overrides. Review a newly generated override after bootstrap and approve its fingerprint before retrying up. Runtime caches and evidence outside these paths do not require approval. This check cannot cover arbitrary code loaded transitively. Arboretum does not sandbox project code.
 
 ## Dashboard and WSL2
 

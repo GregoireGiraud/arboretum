@@ -139,8 +139,8 @@ func TestApprovalAndProfileRecovery(t *testing.T) {
 	must(os.MkdirAll(x.Path+"/.verify", 0700))
 	must(os.WriteFile(x.Path+"/.verify/runtime", []byte("runtime"), 0600))
 	must(a.trusted(x))
-	must(os.Remove(x.Path+"/.verify/runtime"))
-	must(os.Remove(x.Path+"/.gitignore"))
+	must(os.Remove(x.Path + "/.verify/runtime"))
+	must(os.Remove(x.Path + "/.gitignore"))
 	data, err := os.ReadFile(root + "/operations")
 	must(err)
 	if string(data) != "bootstrap\narb-up-qa\narb-up-web\narb-down-web\narb-down-qa\n" {

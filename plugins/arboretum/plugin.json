@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "arboretum",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Manage Git worktrees and review environments with the Arboretum CLI.",
   "author": {"name": "Gregoire Giraud"},
   "license": "MIT",

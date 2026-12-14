@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"text/tabwriter"
 )
@@ -133,7 +134,23 @@ func inventory(c Config) ([]Tree, error) {
 			out = append(out, rows...)
 		}
 	}
+	orderProjects(out)
 	return out, nil
+}
+
+func orderProjects(rows []Tree) {
+	counts := make(map[string]int)
+	for _, row := range rows {
+		counts[row.Project]++
+	}
+	// Keep each primary before its linked worktrees for Engine.entries.
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, b := rows[i].Project, rows[j].Project
+		if counts[a] == counts[b] {
+			return a < b
+		}
+		return counts[a] > counts[b]
+	})
 }
 
 var version = "0.1.0-dev"

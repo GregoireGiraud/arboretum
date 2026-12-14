@@ -15,7 +15,7 @@ Pour vérifier également la provenance avant extraction, exécutez `gh attestat
 
 Ajoutez `export PATH="$HOME/.local/bin:$PATH"` au profil du shell et redémarrez votre éditeur. Vérifiez avec `arb --version` et `arb doctor`. Pour mettre à jour, lancez `arb dashboard stop`, répétez l’installation dans un nouveau dossier vide et relancez `arb dashboard`. Conservez la base SQLite et les archives.
 
-À l’ouverture du tableau de bord, les worktrees gérés en état `running` sont cochés. L’actualisation efface la sélection.
+La CLI et le tableau de bord trient les projets par nombre total de worktrees décroissant, puis par nom. À l’ouverture, le tableau de bord affiche les worktrees en cours d’exécution (Running) ou tous les worktrees (All) si aucun ne tourne. Les worktrees gérés en état `running` sont cochés. L’actualisation efface la sélection.
 
 ### Compiler depuis les sources
 

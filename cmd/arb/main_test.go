@@ -53,3 +53,16 @@ func TestGitSupported(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectOrder(t *testing.T) {
+	rows := []Tree{
+		{Project: "beta", Kind: "Primary"},
+		{Project: "zulu", Kind: "Primary"},
+		{Project: "zulu", Kind: "Linked"},
+		{Project: "alpha", Kind: "Primary"},
+	}
+	orderProjects(rows)
+	if rows[0].Project != "zulu" || rows[0].Kind != "Primary" || rows[1].Kind != "Linked" || rows[2].Project != "alpha" || rows[3].Project != "beta" {
+		t.Fatal(rows)
+	}
+}

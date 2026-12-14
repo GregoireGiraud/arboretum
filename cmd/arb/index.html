@@ -93,6 +93,7 @@ async function reload(){
  try{
  items=await api({Op:'list'});selected.clear()
  if(initialLoad){
+  $('filter').value=items.some(x=>x.State==='running')?'Running':'All'
   selected=new Set(items.filter(x=>x.Managed&&x.State==='running'))
   initialLoad=false
  }

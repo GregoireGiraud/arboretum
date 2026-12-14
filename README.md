@@ -102,7 +102,7 @@ Make runs in the Primary. Provide arb-bootstrap and arb-clean for the environmen
 {"state":"running","url":"https://review.cedar.localhost:32781/","memory_bytes":100000000}
 ```
 
-Report stopped when inactive. Missing probes yield unknown. Docker statistics use the dev.arboretum.id label or the Compose working directory. Projects own TLS and readiness checks for their previews.
+Report stopped when inactive. Missing probes yield unknown. Docker statistics use the dev.arboretum.id label or the Compose working directory. Projects own TLS and readiness checks for their previews. A preview URL is HTTPS on a `.localhost` host. Plain `http://localhost:PORT/` or `http://127.0.0.1:PORT/` is also accepted, for applications whose OAuth provider only allows loopback redirects on any port over HTTP (RFC 8252, section 7.3).
 
 Only approve projects and branches you trust. Recipes run as your user, including status probes. Approval checks known configuration files, Makefiles, .mk and shell scripts, Compose files, Dockerfiles, and .make/, scripts/ and docker/ folders at any depth of both checkouts, tracked or ignored. vendor/ and node_modules/ are skipped. Review a newly generated override after bootstrap and approve its fingerprint before retrying up. Runtime caches and evidence outside these paths do not require approval. This check cannot cover arbitrary code loaded transitively. Arboretum does not sandbox project code.
 

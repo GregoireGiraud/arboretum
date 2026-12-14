@@ -34,7 +34,8 @@ in the Primary Makefile. Use ARB_PROFILE for selection. Profiles can instead
 override up, down and status with argument arrays. Verify ARB_PRIMARY,
 ARB_PATH, ARB_ID and Git ownership before changing resources. Use ARB_BRANCH,
 ARB_PROJECT and ARB_HOST as data. Isolate ports, networks, volumes, caches,
-secrets and fixtures. Publish web only on IPv4 loopback with trusted HTTPS.
+secrets and fixtures. Publish web only on IPv4 loopback with trusted HTTPS,
+or plain http://localhost:PORT when the OAuth provider refuses other redirects.
 Make up repeatable and provide explicit reset separately. Emit one JSON
 status object with state, optional url and memory_bytes. Check server
 identity before reporting a URL. Never share development databases.

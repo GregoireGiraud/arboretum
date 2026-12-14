@@ -145,7 +145,9 @@ func (a *Engine) dashboard(mode string) error {
 		}
 		var input struct {
 			Op, Path, ID, Head, Profile, Confirm string
-			Skip, Stopped                        bool
+			Skip, Stopped, ForceRelease          bool
+			Owner                                string
+			Until                                int64
 		}
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&input) != nil {
 			deny()
@@ -176,7 +178,11 @@ func (a *Engine) dashboard(mode string) error {
 			deny()
 			return
 		}
-		e = a.action(x, input.Op, Options{Profile: input.Profile, Confirm: input.Confirm, Apply: input.Skip})
+		if input.Op == "release" && (!input.ForceRelease || input.Owner != x.Agent || input.Until != x.Until) {
+			http.Error(w, "Refresh and confirm the current reservation override", 409)
+			return
+		}
+		e = a.action(x, input.Op, Options{ForceRelease: input.ForceRelease, Profile: input.Profile, Confirm: input.Confirm, Apply: input.Skip})
 		if e != nil {
 			http.Error(w, e.Error(), 409)
 			return

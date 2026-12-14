@@ -23,11 +23,12 @@ Do not adopt existing unmanaged checkouts. Preserve unrelated work.
 2. Run `arb up BRANCH --agent SESSION` for QA as needed. Add --profile web
    for review if configured. If trust is missing, show the user the affected
    execution files and let them approve the fingerprint from the CLI.
-   Retry up on the same checkout after approval or repair.
+   Retry up on the same checkout after approval or repair. A generated
+   Compose override requires review before the first start.
 3. Inspect `arb status BRANCH --json`. Use the reported URL only while running.
    Run the project's verification skill and provide the verified deep link.
    Use `arb open BRANCH --agent SESSION` when asked to open the browser.
-4. Close your automated session and release your lease with `arb release BRANCH`
+4. Close your automated session and release your lease with `arb release BRANCH --agent SESSION`
    after checking ownership, including on failure. Preserve evidence and services
    for review. Only stop services on request.
 

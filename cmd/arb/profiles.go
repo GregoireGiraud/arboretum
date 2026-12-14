@@ -22,12 +22,20 @@ func fingerprint(x Entry) (string, error) {
 		if e != nil {
 			return "", e
 		}
-		for _, p := range strings.Split(paths, "\x00") {
+		local, e := git(dir, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--",
+			":(glob).make/*.mk", ":(glob)*Makefile*", ":(glob)*.mk",
+			":(glob)compose*.yaml", ":(glob)compose*.yml", ":(glob)docker-compose*.yaml", ":(glob)docker-compose*.yml")
+		if e != nil {
+			return "", e
+		}
+		inputs := strings.Split(paths+"\x00"+local, "\x00")
+		sort.Strings(inputs)
+		for _, p := range inputs {
 			if p == "" {
 				continue
 			}
 			base := strings.ToLower(filepath.Base(p))
-			if !(strings.Contains(base, "makefile") || strings.HasPrefix(p, ".make/") || strings.HasPrefix(p, "scripts/") || strings.HasPrefix(p, "docker/") || strings.HasPrefix(base, "compose") || strings.HasPrefix(base, "dockerfile") || strings.HasSuffix(base, ".sh") || strings.HasSuffix(base, ".mk") || base == "arboretum.toml") {
+			if !(strings.Contains(base, "makefile") || strings.HasPrefix(p, ".make/") || strings.HasPrefix(p, "scripts/") || strings.HasPrefix(p, "docker/") || strings.HasPrefix(base, "compose") || strings.HasPrefix(base, "docker-compose") || strings.HasPrefix(base, "dockerfile") || strings.HasSuffix(base, ".sh") || strings.HasSuffix(base, ".mk") || base == "arboretum.toml") {
 				continue
 			}
 			b, e := os.ReadFile(filepath.Join(dir, p))

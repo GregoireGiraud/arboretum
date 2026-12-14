@@ -1,7 +1,7 @@
-.PHONY: build test verify-on verify-reset verify-status verify-off verify-demo
+.PHONY: build test verify-on verify-reset verify-status verify-off verify-dashboard verify-demo
 build:
 	CGO_ENABLED=0 go build -o bin/arb ./cmd/arb
 test:
 	go test ./...
-verify-on verify-reset verify-status verify-off verify-demo: build
+verify-on verify-reset verify-status verify-off verify-dashboard verify-demo: build
 	node .agents/skills/verify-arboretum/control.mjs $(@:verify-%=%) --demo

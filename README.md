@@ -1,29 +1,136 @@
 # Arboretum
 
-Inspect Git worktrees across local projects. Early development build for Linux and WSL2.
+Manage Git worktrees across local projects from Linux or WSL2. The CLI works independently of the optional HTTPS dashboard. Git alone is enough for basic inventory and checkout management.
 
-With Git and Go 1.27.5 installed, run
+## Build and install
+
+This branch is the development version. Install Go 1.27.5 or later, Git and GNU Make.
 
 ```sh
 make build
-WT_ROOTS="$HOME/www:$HOME/src" ./bin/arb list
-./bin/arb list --json
+install -Dm755 bin/arb "$HOME/.local/bin/arb"
+export PATH="$HOME/.local/bin:$PATH"
+arb doctor
+arb list
 ```
 
-Each root may be a repository or a directory containing repositories. Git identifies linked checkouts even outside those roots. Without configuration the current repository or directory is used.
+For a published release download the Linux archive matching your machine (amd64 or arm64) and SHA256SUMS from the same GitHub release. In an empty directory containing those files run
 
-Set persistent roots in ~/.config/arboretum/config.toml. WT_ROOTS takes precedence.
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+tar -xzf arboretum-v0.1.0-linux-amd64.tar.gz
+install -Dm755 arb "$HOME/.local/bin/arb"
+```
+
+Stop a running dashboard before updating. Keep the local SQLite database and archives across upgrades.
+
+## Discover projects
 
 ```toml
-roots = ["~/www"]
+# ~/.config/arboretum/config.toml
+roots = ["~/www", "~/src"]
+worktree_home = "~/worktrees"
+
+[dashboard]
+port = 8443
 ```
 
-Run make test for Go tests. See [.agents/skills/verify-arboretum](.agents/skills/verify-arboretum/SKILL.md) for isolated visual verification.
+WT_ROOTS (colon-separated) and WT_HOME override these settings. A root is a checkout or a directory of repositories. With no roots set, run inside a repository or at its parent. Git locates linked checkouts even outside the roots. Existing checkouts are visible but never adopted. Only Arboretum-created Linked checkouts can be managed. Primary means the original checkout, irrespective of branch.
 
-## WSL2
+```sh
+arb list --json
+arb check
+arb advise
+arb create feature/search --project cedar --from main --git-only
+arb status --json
+arb reserve feature/search --agent editor-1 --duration 15m
+arb release feature/search
+arb remove feature/search --confirm feature/search
+```
 
-Build and run inside the Linux distribution. Keep projects on the Linux filesystem. Inventory needs no browser or certificates.
+Use a full checkout path when branches are ambiguous. A reservation lasts at most twenty minutes. Repeat reserve with the same agent to renew. Pass --agent on operations during the lease. Releasing it does not kill processes or bypass operation locks. Agent names are cooperative identifiers. Activity is estimated from Git's HEAD reflog.
 
-## License
+## Enable environment profiles
+
+Add arboretum.toml to the primary project. No global limit applies. Three simultaneous managed checkouts are a reasonable starting point for a Docker project.
+
+```toml
+[git]
+base = "origin/main"
+max_worktrees = 3
+
+[environment]
+default_profile = "qa"
+
+[profiles.qa]
+
+[profiles.web]
+depends_on = ["qa"]
+
+[archive]
+paths = [".verify/evidence"]
+```
+
+By default creation prepares and starts the configured default profile. Use --no-start for preparation only or --git-only for a checkout without recipes. If approval or setup fails, keep the checkout and retry with up.
+
+```sh
+arb create review --git-only
+arb trust review
+# Review the primary and linked execution files before repeating the
+# trust command with --approve and the displayed fingerprint.
+arb up review --profile web
+arb open review
+arb down review --profile web
+arb down review
+```
+
+Make runs in the Primary. Provide arb-bootstrap and arb-clean for the environment and arb-up, arb-down and arb-status for each profile. Supply explicit argument arrays for up, down and status in a profile to replace Make. No shell interpolation is provided. Recipes receive ARB_PRIMARY, ARB_PATH, ARB_ID, ARB_HOST, ARB_PROJECT, ARB_BRANCH and ARB_PROFILE. Make recipes must verify the target and isolate all resources. Make startup and shutdown idempotent. Return only JSON from status, for example
+
+```json
+{"state":"running","url":"https://review.cedar.localhost:32781/","memory_bytes":100000000}
+```
+
+Report stopped when inactive. Missing probes yield unknown. Docker statistics use the dev.arboretum.id label or the Compose working directory. Projects own TLS and readiness checks for their previews.
+
+Only approve projects and branches you trust. Recipes run as your user, including status probes. Approval checks known configuration files, Make and shell scripts, scripts/ and docker/ in both checkouts. It cannot cover arbitrary code loaded transitively. Changes require a fresh approval. Arboretum does not sandbox project code.
+
+## Dashboard and WSL2
+
+Run in the Linux distribution. Install mkcert, libnss3-tools, and wslu for wslview. Use xdg-open on desktop Linux. Keep your projects in the Linux filesystem.
+
+1. Run mkcert -install in Linux. Locate the certificate with mkcert -CAROOT.
+2. Copy only rootCA.pem to Windows as arboretum-root.cer. Never share rootCA-key.pem. Verify the certificate fingerprint on both sides.
+3. In Windows PowerShell, import your own CA for the current user with the command below. Note its thumbprint for removal. Trusting this CA allows it to issue certificates for any hostname.
+4. Restart the browser and run arb dashboard in WSL. The first launch issues a leaf certificate for worktrees.localhost. Normal WSL localhost forwarding must be enabled.
+
+```powershell
+Import-Certificate -FilePath .\arboretum-root.cer -CertStoreLocation Cert:\CurrentUser\Root
+```
+
+The dashboard listens on IPv4 loopback. A one-use sign-in link expires after one minute. Use arb dashboard again for another browser. Do not share links. Refresh manually to rediscover state. Closing a tab leaves accepted operations running. Use arb dashboard status and arb dashboard stop. Stopping waits for running requests and invalidates browser sessions without stopping project servers.
+
+If the page fails to load, check the configured port and dashboard.log in the data directory. Test TLS independently of name resolution with
+
+```sh
+curl --resolve worktrees.localhost:8443:127.0.0.1 --cacert "$(mkcert -CAROOT)/rootCA.pem" https://worktrees.localhost:8443/
+```
+
+A 403 is expected without a session. For renewal stop the server, move dashboard.crt and dashboard.key out of the data directory and start again. To uninstall, stop the server, remove the binary and remove the matching Windows certificate by thumbprint only if no other projects depend on it. Run mkcert -uninstall in Linux only if the CA is no longer needed.
+
+## Cleanup
+
+Review arb prune before using arb prune BRANCH --apply or arb prune --all --apply. Install and authenticate gh or glab for the corresponding forge. Unavailable reviews remain unverified. A clean checkout at the exact source SHA of a merged **or closed, unmerged** review can be eligible. Pruning deletes the local branch, checkout and managed resources. It never deletes a remote branch. The dashboard offers individual and bulk confirmation. Forced destruction is individual. Stop external sessions yourself before confirming.
+
+arb remove BRANCH --confirm BRANCH keeps the local branch. Evidence directories are archived before removal under the data directory, normally ~/.local/share/arboretum/archives. Keep other valuable files elsewhere. Ignored files and application volumes may be lost.
+
+## Development
+
+Run make test, go vet ./... and go test -race ./... before submitting changes. Build Linux archives using bash scripts/package.sh. See [visual verification](.agents/skills/verify-arboretum/SKILL.md) for the isolated CLI recording. Node and Playwright are development tools only.
 
 MIT. The demo kit comes from [AI Tooling](https://gitlab.com/GregoireGiraud/ai-tooling) verification 0.1.0.
+
+## Recorded examples
+
+[CLI inventory](docs/demo/inventory.webm) · [HTTPS dashboard](docs/demo/dashboard.webm)
+
+![Linked checkout details](docs/demo/dashboard.png)

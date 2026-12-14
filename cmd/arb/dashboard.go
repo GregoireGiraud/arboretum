@@ -136,7 +136,7 @@ func (a *Engine) dashboard(mode string) error {
 			return
 		}
 		if r.Method == "GET" && r.URL.Path == "/" {
-			tmpl.Execute(w, nil)
+			tmpl.Execute(w, os.Getenv("ARB_VERIFY") == "1")
 			return
 		}
 		if r.Method != "POST" || r.Header.Get("Origin") != origin || r.Header.Get("Content-Type") != "application/json" {

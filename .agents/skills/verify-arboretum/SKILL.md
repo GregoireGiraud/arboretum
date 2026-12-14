@@ -14,3 +14,10 @@ Inspect first.png and inventory.png under .verify/evidence/<branch-slug> and rea
 Run make verify-off even after failed journeys. Confirm the evidence survives.
 # Helpers
 control.mjs runs the CLI with isolated HOME and XDG directories. Keep kit/demo-kit.mjs unchanged. Follow the verification plugin's set-up-verification/references/maintenance-checklist.md when updating.
+
+## HTTPS dashboard
+Install mkcert and certutil (libnss3-tools). Run make verify-dashboard after verify-on.
+The driver creates a private test CA and NSS database under the sandbox, checks
+the VERIFY badge and ticket replay rejection, filters Linked rows, and opens
+the details panel. Inspect dashboard-first.png and dashboard.webm. Port 18443
+must be free. Cleanup removes only the sandbox, never the evidence folder.

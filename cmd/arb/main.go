@@ -134,8 +134,11 @@ func inventory(c Config) ([]Tree, error) {
 	}
 	return out, nil
 }
+
+var version = "0.1.0-dev"
+
 func main() {
-	root := &cobra.Command{Use: "arb", Short: "Manage local Git worktrees", Version: "0.1.0-dev", SilenceUsage: true}
+	root := &cobra.Command{Use: "arb", Short: "Manage local Git worktrees", Version: version, SilenceUsage: true}
 	var asJSON bool
 	list := &cobra.Command{Use: "list", Short: "List primary and linked checkouts", Args: cobra.NoArgs, RunE: func(_ *cobra.Command, _ []string) error {
 		c, e := config()

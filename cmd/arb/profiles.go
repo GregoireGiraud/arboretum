@@ -99,7 +99,8 @@ func order(c Project, name string) ([]string, error) {
 		return nil
 	}
 	if name != "" {
-		return resultOrError(&result, visit(name))
+		err := visit(name)
+		return result, err
 	}
 	var keys []string
 	for n := range c.Profiles {
@@ -113,7 +114,7 @@ func order(c Project, name string) ([]string, error) {
 	}
 	return result, nil
 }
-func resultOrError(r *[]string, e error) ([]string, error) { return *r, e }
+
 func (a *Engine) probe(x Entry, c Project, n string) (string, string, int64) {
 	var s struct {
 		State, URL string
@@ -130,11 +131,13 @@ func (a *Engine) probe(x Entry, c Project, n string) (string, string, int64) {
 	return "unknown", "", 0
 }
 func (a *Engine) inspect(x *Entry) {
+	x.Memory = dockerMemory(x.ID, x.Path)
 	x.Reason = "unmanaged"
 	if !x.Managed {
 		return
 	}
 	x.Reason = "unverified"
+
 	if x.Dirty {
 		x.Reason = "dirty"
 	} else if x.Agent != "" {
@@ -152,13 +155,19 @@ func (a *Engine) inspect(x *Entry) {
 	}
 	for _, n := range names {
 		state, address, mem := a.probe(*x, c, n)
+		if x.Profiles == nil {
+			x.Profiles = map[string]string{}
+		}
+		x.Profiles[n] = state
 		if x.State != "running" || state == "running" {
 			x.State = state
 		}
 		if address != "" {
 			x.URL = address
 		}
-		x.Memory += mem
+		if mem > 0 {
+			x.Memory = mem
+		}
 	}
 }
 func (a *Engine) recipe(x Entry, op string, o Options) error {
@@ -241,6 +250,12 @@ func (a *Engine) recipe(x Entry, op string, o Options) error {
 		}
 	}
 	for _, n := range names {
+		if op == "up" {
+			state, _, _ := a.probe(x, c, n)
+			if state == "running" {
+				continue
+			}
+		}
 		if _, e = a.run(x, c, op, n); e != nil {
 			return e
 		}

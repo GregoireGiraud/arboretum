@@ -45,3 +45,11 @@ func TestPreviewURL(t *testing.T) {
 		}
 	}
 }
+
+func TestGitSupported(t *testing.T) {
+	for version, ok := range map[string]bool{"git version 2.34.1": false, "git version 2.36.0": true, "git version 2.56.1.windows.1": true, "git version 3.0.0": true, "nonsense": false} {
+		if (gitSupported(version) == nil) != ok {
+			t.Error(version)
+		}
+	}
+}

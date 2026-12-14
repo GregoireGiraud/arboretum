@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${PLUGIN_ROOT}/hooks/bash/arboretum.sh\" --codex",
+            "timeout": 2,
+            "statusMessage": "Detecting Arboretum"
+          }
+        ]
+      }
+    ]
+  }
+}

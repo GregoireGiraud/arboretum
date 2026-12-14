@@ -1,3 +1,4 @@
+import {dashboard} from './dashboard.mjs'
 import {execFileSync} from 'node:child_process'
 import {mkdirSync,writeFileSync,readFileSync,existsSync,lstatSync,rmSync} from 'node:fs'
 import {resolve} from 'node:path'
@@ -30,6 +31,7 @@ if(action==='reset'||action==='off'){
  rmSync(home,{recursive:true})
  if(action==='reset')launch()
 }
+if(action==='dashboard'){const branch=execFileSync('git',['-C',root,'branch','--show-current'],{encoding:'utf8'}).trim().replaceAll('/','-')||'detached';const dir=base+'/evidence/'+branch;mkdirSync(dir,{recursive:true});assert(!lstatSync(dir).isSymbolicLink());await dashboard(root,env,dir,guard)}
 if(action==='demo'){
  const journey=JSON.parse(readFileSync(new URL('journeys/inventory.json',import.meta.url)))
  const branch=execFileSync('git',['-C',root,'branch','--show-current'],{encoding:'utf8'}).trim().replaceAll('/','-')||'detached'

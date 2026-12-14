@@ -24,32 +24,41 @@ func forge(x *Entry) {
 	var state, sha string
 	switch {
 	case strings.HasPrefix(remote, "https://github.com/") || strings.HasPrefix(remote, "git@github.com:"):
-		cmd = exec.CommandContext(ctx, "gh", "pr", "list", "--state", "all", "--head", x.Branch, "--limit", "1", "--json", "state,headRefOid,isCrossRepository")
+		cmd = exec.CommandContext(ctx, "gh", "pr", "list", "--state", "all", "--head", x.Branch, "--limit", "1", "--json", "state,headRefOid,isCrossRepository,title,url")
 		cmd.Dir = x.Primary
 		b, e := cmd.Output()
 		var r []struct {
-			State, HeadRefOid string
-			IsCrossRepository bool
+			State, HeadRefOid, Title, URL string
+			IsCrossRepository             bool
 		}
 		if e != nil || json.Unmarshal(b, &r) != nil || len(r) != 1 || r[0].IsCrossRepository {
 			return
 		}
 		state = strings.ToLower(r[0].State)
 		sha = r[0].HeadRefOid
+		x.ReviewTitle = r[0].Title
+		if strings.HasPrefix(r[0].URL, "https://github.com/") {
+			x.ReviewURL = r[0].URL
+		}
 	case strings.HasPrefix(remote, "https://gitlab.com/") || strings.HasPrefix(remote, "git@gitlab.com:"):
 		cmd = exec.CommandContext(ctx, "glab", "api", "projects/:id/merge_requests?source_branch="+url.QueryEscape(x.Branch)+"&order_by=updated_at&per_page=1")
 		cmd.Dir = x.Primary
 		b, e := cmd.Output()
 		var r []struct {
-			State, Sha string
-			Source     int `json:"source_project_id"`
-			Target     int `json:"target_project_id"`
+			State, Sha, Title string
+			URL               string `json:"web_url"`
+			Source            int    `json:"source_project_id"`
+			Target            int    `json:"target_project_id"`
 		}
 		if e != nil || json.Unmarshal(b, &r) != nil || len(r) != 1 || r[0].Source != r[0].Target {
 			return
 		}
 		state = r[0].State
 		sha = r[0].Sha
+		x.ReviewTitle = r[0].Title
+		if strings.HasPrefix(r[0].URL, "https://gitlab.com/") {
+			x.ReviewURL = r[0].URL
+		}
 	default:
 		return
 	}
@@ -112,6 +121,9 @@ func (a *Engine) remove(x Entry, c Project, op string, o Options) error {
 	}
 	if _, e = os.Stat(filepath.Join(dir, "locked")); !os.IsNotExist(e) {
 		return errors.New("locked checkout")
+	}
+	if branch, err := git(x.Path, "symbolic-ref", "--short", "HEAD"); err != nil || branch != x.Branch || marker(dir) != x.ID {
+		return errors.New("checkout identity changed")
 	}
 	if e = a.archive(x, c); e != nil && !(op == "destroy" && o.Apply) {
 		return fmt.Errorf("archive failed: %w", e)

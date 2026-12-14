@@ -31,6 +31,9 @@ Stop a running dashboard before updating. Keep the local SQLite database and arc
 roots = ["~/www", "~/src"]
 worktree_home = "~/worktrees"
 
+[reservation]
+duration = "20m"
+
 [dashboard]
 port = 8443
 ```
@@ -59,6 +62,9 @@ Add arboretum.toml to the primary project. No global limit applies. Three simult
 base = "origin/main"
 max_worktrees = 3
 
+[web]
+primary_url = "https://cedar.local"
+
 [environment]
 default_profile = "qa"
 
@@ -71,7 +77,7 @@ depends_on = ["qa"]
 paths = [".verify/evidence"]
 ```
 
-By default creation prepares and starts the configured default profile. Use --no-start for preparation only or --git-only for a checkout without recipes. If approval or setup fails, keep the checkout and retry with up.
+Run `arb trust` from the primary checkout to review the project fingerprint. Once approved, equivalent linked recipes inherit this approval. A checkout with different recipes requires separate approval. By default creation prepares and starts the configured default profile. Use --no-start for preparation only or --git-only for a checkout without recipes. If approval or setup fails, keep the checkout and retry with up.
 
 ```sh
 arb create review --git-only

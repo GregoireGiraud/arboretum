@@ -42,7 +42,7 @@ async function refresh(){
  }catch(e){$('log').textContent=e.message}
 }
 function draw(){
- const visible=items.filter(x=>(!$('profile').value||x.Profiles?.[$('profile').value]==='running')&&(!$('review').value||x.Forge===$('review').value)&&(!$('project').value||$('project').value===x.project)&&[x.project,x.path,x.branch,x.Agent].join(' ').toLowerCase().includes($('query').value.toLowerCase())&&['All',x.kind,x.Dirty?'Dirty':'',x.Agent?'Reserved':'',x.Reason==='eligible'?'Prunable':'',x.State==='running'?'Running':x.State==='stopped'?'Stopped':''].includes($('filter').value))
+ const visible=items.filter(x=>(!$('profile').value||x.Profiles?.[$('profile').value]==='running')&&(!$('review').value||x.Forge===$('review').value)&&(!$('project').value||$('project').value===x.project)&&[x.project,x.path,x.branch,x.Agent,x.ReviewTitle].join(' ').toLowerCase().includes($('query').value.toLowerCase())&&['All',x.kind,x.Dirty?'Dirty':'',x.Agent?'Reserved':'',x.Reason==='eligible'?'Prunable':'',x.State==='running'?'Running':x.State==='stopped'?'Stopped':''].includes($('filter').value))
  selected=new Set([...selected].filter(x=>visible.includes(x)))
  $('bulk').innerHTML=selected.size?selected.size+' selected '+['up','down','release','prune'].map(op=>'<button onclick="act(\''+op+'\',[...selected])">'+op+'</button>').join(''):''
  const cols={branch:'Branch',kind:'Type',Created:'Created',Activity:'Last activity',State:'Profile state',Agent:'Reservation',Forge:'Review',Memory:'Memory',Reason:'Cleanup'}
@@ -62,7 +62,8 @@ function draw(){
 }
 function show(x){
  const panel=$('detail');panel.hidden=false
- panel.innerHTML='<button onclick="this.parentNode.hidden=true">Close</button><h2>'+esc(x.branch)+'</h2><dl>'+Object.entries({Path:x.path,HEAD:x.head,Changes:x.Dirty?'Uncommitted':'Clean',Reservation:x.Agent?x.Agent+' until '+new Date(x.Until*1000).toLocaleString():'Free',Cleanup:x.Reason,Review:x.Forge||'Unknown',Profiles:Object.entries(x.Profiles||{}).map(([k,v])=>k+' · '+v).join(', ')||'None'}).map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(v)+'</dd>').join('')+'</dl>'
+ panel.innerHTML='<button onclick="this.parentNode.hidden=true">Close</button><h2>'+esc(x.branch)+'</h2><dl>'+Object.entries({Path:x.path,HEAD:x.head,Unpublished:x.Unpublished,Changes:x.Dirty?'Uncommitted':'Clean',Reservation:x.Agent?x.Agent+' until '+new Date(x.Until*1000).toLocaleString():'Free',Cleanup:x.Reason,Review:x.Forge||'Unknown',Profiles:Object.entries(x.Profiles||{}).map(([k,v])=>k+' · '+v).join(', ')||'None'}).map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(v)+'</dd>').join('')+'</dl>'
+ if(x.ReviewURL)panel.innerHTML+='<p><a rel="noopener" target="_blank" href="'+esc(x.ReviewURL)+'">'+esc(x.ReviewTitle)+' ↗</a></p>'
  if(x.URL)panel.innerHTML+='<a rel="noopener" target="_blank" href="'+esc(x.URL)+'">Open preview ↗</a>'
  if(x.Managed)for(const op of ['up','down','release','prune','destroy']){
  const btn=document.createElement('button');btn.textContent=op;btn.disabled=op==='prune'&&x.Reason!=='eligible';if(op==='destroy')btn.className='danger'
@@ -74,7 +75,7 @@ async function act(Op,targets){
  if(!targets.length)return
  const Profile=['up','down'].includes(Op)?prompt('Profile (blank for default start or full stop)',''):''
  if(Profile===null)return
- const preview=targets.map(x=>x.path+' '+x.Forge+' '+x.head.slice(0,8)).join('\n')
+ const preview=targets.map(x=>x.path+' '+x.Forge+' '+x.head.slice(0,8)+' · '+x.State+' · '+x.Unpublished+' unpublished'+(x.Dirty?' · dirty':'')+(x.Agent?' · '+x.Agent:'')).join('\n')
  const removal=['destroy','prune'].includes(Op)
  if(!confirm(Op+' '+Profile+'?\n'+preview+(removal?'\nArchive evidence, remove services, volumes, local checkout and local branch. Closed reviews may be unmerged.':'')))return
  let Confirm='',Stopped=false

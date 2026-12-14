@@ -153,7 +153,7 @@ func orderProjects(rows []Tree) {
 	})
 }
 
-var version = "0.1.0-dev"
+var version = "0.2.0-dev"
 
 func main() {
 	root := &cobra.Command{Use: "arb", Short: "Manage local Git worktrees", Version: version, SilenceUsage: true}

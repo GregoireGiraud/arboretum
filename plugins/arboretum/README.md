@@ -1,6 +1,6 @@
 # Arboretum plugin
 
-**Version: 0.1.0** · MIT
+**Version: 0.2.0** · MIT
 
 Install the plugin from AI Tooling as `arboretum@ai-tooling`. Install the matching
 `arb` binary separately and run `arb doctor`. The session reminder requires

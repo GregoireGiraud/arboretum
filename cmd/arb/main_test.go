@@ -20,3 +20,16 @@ func TestProfileGraph(t *testing.T) {
 		t.Fatal("cycle accepted")
 	}
 }
+
+func TestRecipeFile(t *testing.T) {
+	for p, want := range map[string]bool{
+		"arboretum.toml": true, "backend/compose.worktree.tpl.yaml": true, "backend/.make/dev.mk": true,
+		".make/arboretum.sh": true, ".make/compose/check.py": true, "frontend/docker/node/Dockerfile": true,
+		"backend/Makefile": true, "src/main.go": false, "backend/vendor/bin/run.sh": false,
+		"frontend/node_modules/x/Makefile": false, "frontend/arboretum.toml": false,
+	} {
+		if recipeFile(p) != want {
+			t.Error(p, !want)
+		}
+	}
+}

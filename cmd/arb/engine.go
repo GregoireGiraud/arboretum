@@ -128,6 +128,18 @@ func (a *Engine) entries() ([]Entry, error) {
 	}
 	return result, nil
 }
+
+// gitSupported requires Git 2.36 for git worktree list -z.
+func gitSupported(version string) error {
+	var major, minor int
+	if _, e := fmt.Sscanf(strings.TrimPrefix(version, "git version "), "%d.%d", &major, &minor); e != nil {
+		return fmt.Errorf("unrecognized Git version %q", version)
+	}
+	if major < 2 || major == 2 && minor < 36 {
+		return fmt.Errorf("%s found, Git 2.36 or later required (Ubuntu LTS: add ppa:git-core/ppa)", version)
+	}
+	return nil
+}
 func marker(dir string) string {
 	b, _ := os.ReadFile(filepath.Join(dir, "arboretum-id"))
 	return string(b)
@@ -372,11 +384,15 @@ func register(root *cobra.Command) {
 				return errors.New("select a branch or confirm --all")
 			}
 			if op == "doctor" {
-				_, e = git(".", "--version")
-				if e == nil {
-					fmt.Println("Git and SQLite ready")
+				out, e := git(".", "--version")
+				if e != nil {
+					return e
 				}
-				return e
+				if e = gitSupported(out); e != nil {
+					return e
+				}
+				fmt.Println("Git and SQLite ready")
+				return nil
 			}
 			if op == "check" || op == "status" || op == "advise" || op == "prune" || op == "down" && o.All {
 				rows, e := a.entries()

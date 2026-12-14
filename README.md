@@ -104,7 +104,7 @@ Make runs in the Primary. Provide arb-bootstrap and arb-clean for the environmen
 
 Report stopped when inactive. Missing probes yield unknown. Docker statistics use the dev.arboretum.id label or the Compose working directory. Projects own TLS and readiness checks for their previews.
 
-Only approve projects and branches you trust. Recipes run as your user, including status probes. Approval checks known configuration files, Make and shell scripts, scripts/ and docker/ in both checkouts. It includes ignored root Compose YAML files, Makefiles and .make/*.mk overrides. Review a newly generated override after bootstrap and approve its fingerprint before retrying up. Runtime caches and evidence outside these paths do not require approval. This check cannot cover arbitrary code loaded transitively. Arboretum does not sandbox project code.
+Only approve projects and branches you trust. Recipes run as your user, including status probes. Approval checks known configuration files, Makefiles, .mk and shell scripts, Compose files, Dockerfiles, and .make/, scripts/ and docker/ folders at any depth of both checkouts, tracked or ignored. vendor/ and node_modules/ are skipped. Review a newly generated override after bootstrap and approve its fingerprint before retrying up. Runtime caches and evidence outside these paths do not require approval. This check cannot cover arbitrary code loaded transitively. Arboretum does not sandbox project code.
 
 ## Dashboard and WSL2
 

@@ -58,7 +58,7 @@ func TestSessionHook(t *testing.T) {
 		t.Fatal("project not opted in")
 	}
 	must(os.WriteFile(primary+"/arboretum.toml", nil, 0600))
-	if !strings.Contains(run(primary, "--codex"), "arb check") {
+	if !strings.Contains(run(primary, "--codex"), "missing from PATH") {
 		t.Fatal("missing binary fallback")
 	}
 	_, err = git(primary, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "fixture")
@@ -82,11 +82,11 @@ func TestSessionHook(t *testing.T) {
 	must(err)
 	t.Setenv("ARB_TEST_EXE", exe)
 	t.Setenv("GORACE", "atexit_sleep_ms=0")
-	must(os.WriteFile(dir+"/arb", []byte("#!/bin/sh\n[ \"$1\" = context ] || exit 1\nexec \"$ARB_TEST_EXE\" -test.run=^TestContextProcess$\n"), 0700))
+	must(os.WriteFile(dir+"/arb", []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then echo arb version test; exit; fi\n[ \"$1\" = context ] || exit 1\nexec \"$ARB_TEST_EXE\" -test.run=^TestContextProcess$\n"), 0700))
 	for _, format := range []string{"", "--codex"} {
 		for _, path := range []string{primary, linked} {
 			msg := run(path, format)
-			if !strings.Contains(msg, "Primary") || !strings.Contains(msg, "BUSY") || !strings.Contains(msg, "Linked") {
+			if !strings.Contains(msg, "arb version test") || !strings.Contains(msg, "Primary") || !strings.Contains(msg, "BUSY") || !strings.Contains(msg, "Linked") {
 				t.Fatal(msg)
 			}
 		}

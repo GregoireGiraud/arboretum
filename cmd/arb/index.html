@@ -8,14 +8,37 @@
 main{width:90%;margin:36px auto}h1{font-size:28px;letter-spacing:-1px;margin:0}p,small,th{color:var(--muted)}
 button,input,select{background:var(--panel);color:var(--fg);padding:8px 13px;border:1px solid var(--line);border-radius:7px;font:inherit}button,summary,tr{cursor:pointer}button:hover,tr:hover{background:var(--soft)}input[type=search]{flex:1;min-width:190px}
 nav{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}details,aside{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:14px 0;overflow:auto}summary{font-weight:650;padding:14px 18px}table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{text-align:left;padding:10px 14px;border-top:1px solid var(--line)}th{font-size:11px;letter-spacing:.07em;text-transform:uppercase;cursor:pointer}code{font:13px monospace}em{color:var(--accent);font-style:normal;background:var(--soft);border-radius:6px;padding:4px 8px}aside{position:fixed;inset:0 0 0 auto;margin:0;padding:24px;width:min(450px,100%);box-shadow:-12px 0 50px #0002;overflow-wrap:anywhere}dt{font-weight:600;margin-top:12px}dd{margin:0}a{color:var(--accent)}.danger{color:#d34b42}#log{white-space:pre-wrap}
+main{max-width:1550px;margin:28px auto}button{font-weight:550}button:disabled{opacity:.5;cursor:not-allowed}
+:root{--neutral:#536177;--gold:#915000;--blue:#195bb0;--purple:#7240ab;--red:#b52235}
+@media(prefers-color-scheme:dark){:root{--neutral:#bbc6d8;--gold:#ffc062;--blue:#89bfff;--purple:#c7a6ff;--red:#ff939a}}
+.badge{--tone:var(--neutral);display:inline-flex;align-items:center;gap:6px;color:var(--tone);background:color-mix(in srgb,var(--tone) 11%,var(--panel));padding:3px 9px;border-radius:20px;font-size:12px;font-weight:600}
+.badge:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.good{--tone:var(--accent)}.warn{--tone:var(--gold)}.info{--tone:var(--blue)}.merged{--tone:var(--purple)}.bad{--tone:var(--red)}
+.danger{color:var(--red);border-color:currentColor}.danger:hover{background:color-mix(in srgb,var(--red) 9%,var(--panel))}
+#stats{display:flex;flex-wrap:wrap;gap:10px}#stats button{flex:1;display:flex;gap:12px;align-items:center;justify-content:space-between;font-size:13px;color:var(--muted);padding:14px 18px}
+#stats b{font-size:21px;color:var(--tone,var(--fg))}#stats button[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 -3px var(--accent)}
+tr.external{box-shadow:inset 3px 0 var(--gold)}td small{display:block}tr:has(input:checked){background:var(--soft)}
+#bulk:not(:empty){align-items:center;padding:10px 14px;background:var(--soft);border-radius:10px}#bulk .danger{margin-left:auto}
+dialog{background:var(--panel);color:var(--fg);width:min(540px,94vw);max-height:88vh;overflow:auto;padding:24px;border:1px solid var(--line);border-radius:16px;box-shadow:0 24px 70px #0004}
+dialog::backdrop{background:#071d1980;backdrop-filter:blur(3px)}
+dialog h2{margin:0}dialog footer{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}
+dialog label{display:block;margin-top:14px}dialog input[type=text],dialog select{width:100%;margin-top:6px}
+.subject{border-bottom:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere}.subject small{display:block;margin-top:4px}
+.primary{color:white;background:#11654d}.primary:hover{background:#0b4b38}button.primary.danger{background:#af2035}
+#progress:not([hidden]){position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#123d32;color:white;box-shadow:0 5px 25px #0003;padding:14px 22px;display:flex;align-items:center;gap:12px;border-radius:12px;z-index:4}
+#progress:before{content:"";border:2px solid #ffffff50;border-top-color:white;border-radius:50%;width:15px;height:15px;animation:rotate .75s linear infinite}
+@keyframes rotate{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#progress:before{animation:none}}
+#log:not(:empty){padding:12px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+#detail{z-index:2}#detail a{display:inline-block;margin:8px 0;font-weight:600}.link{border:0;background:transparent;padding:0;text-align:left}dt{font-size:12px;color:var(--muted)}
 </style>
 <header><svg width="30" height="32" fill="none" stroke="#abedc9" stroke-width="2.4"><path d="M15 30V6M15 22L5 12M15 17L25 7"/><circle cx="5" cy="10" r="3"/><circle cx="15" cy="4" r="3"/><circle cx="25" cy="5" r="3"/></svg><b>Arboretum</b>{{if .}}<strong>VERIFY</strong>{{end}}<span id="time"></span><button onclick="refresh()">↻ Refresh</button></header>
 <main><h1>Worktrees</h1><p id="stats"></p>
 <nav><input id="query" type="search" placeholder="Search projects, branches and paths" oninput="draw()">
-<select id="filter" onchange="draw()"><option>All</option><option>Running</option><option>Stopped</option><option>Reserved</option><option>Prunable</option><option>Dirty</option><option>Primary</option><option>Linked</option></select>
+<select id="filter" onchange="draw()"><option>All</option><option>Running</option><option>Stopped</option><option>Reserved</option><option>Prunable</option><option>Dirty</option><option>Unmanaged</option><option>Primary</option><option>Linked</option></select>
 <select id="profile" onchange="draw()"></select><select id="review" onchange="draw()"><option value="">All reviews</option><option>open</option><option>opened</option><option>merged</option><option>closed</option></select><select id="project" onchange="draw()"></select></nav>
 <nav id="bulk"></nav><div id="log" role="status"></div><section id="rows"></section></main>
 <aside id="detail" hidden></aside>
+<dialog id="decision" aria-labelledby="question"></dialog><div role="status" id="progress" hidden></div>
 <script>
 const $=id=>document.getElementById(id)
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
@@ -27,7 +50,37 @@ async function api(data){
  if(!res.ok)throw Error(await res.text())
  return res.json()
 }
+const external=x=>x.kind==='Linked'&&!x.Managed
+const reasons={
+ 'unmanaged':'This checkout was created outside Arboretum. Manage it with its original tools.',
+ 'unverified':'The review could not be verified.', 'no remote':'No origin remote is configured.',
+ 'unsupported remote':'Origin is not a supported GitHub or GitLab remote.',
+ 'forge unavailable':'Could not read review data. Check gh or glab authentication and connectivity.',
+ 'no review':'No matching pull or merge request was found.', 'fork review':'The review comes from a different repository.',
+ 'review open':'The review is still open.', 'different HEAD':'The review SHA differs from the local HEAD.',
+ dirty:'Commit or save local changes first.', reserved:'An active reservation protects this checkout.',
+ locked:'Git has locked this checkout.',eligible:'Clean checkout at the reviewed commit.'
+}
+const badge=(label,tone)=>'<span class="badge '+(tone||'')+'">'+esc(label)+'</span>'
+const tones=new Map(Object.entries({running:'good',stopped:'',error:'bad',failed:'bad',open:'info',opened:'info',merged:'merged',closed:'bad',eligible:'good',dirty:'warn',reserved:'info',locked:'warn'}))
+const state=v=>badge(v,tones.get(v))
+let busy=false
+function loading(message){
+ busy=Boolean(message)
+ $('progress').hidden=!busy
+ $('progress').textContent=message||''
+ for(const el of document.querySelectorAll('header,main,aside'))el.inert=busy
+ document.body.setAttribute('aria-busy',String(busy))
+}
 async function refresh(){
+ if(busy)return
+ $('log').textContent=''
+ try{await reload()}finally{loading('')}
+}
+async function reload(){
+ loading('Refreshing projects and worktrees…')
+ $('detail').hidden=true
+
  try{
  items=await api({Op:'list'});selected.clear()
  let projects=[...new Set(items.map(x=>x.project))]
@@ -37,14 +90,18 @@ async function refresh(){
  p.replaceChildren(new Option('All projects',''),...projects.map(v=>new Option(v,v)))
  if(projects.includes(previous))p.value=previous
  $('time').textContent='Updated '+new Date().toLocaleTimeString()
- $('stats').textContent=[projects.length+(projects.length===1?' project':' projects'),items.length+' worktrees',items.filter(x=>x.State==='running').length+' running',items.filter(x=>x.Agent).length+' reserved',items.filter(x=>x.Reason==='eligible').length+' prunable'].join('   ·   ')
+ $('stats').innerHTML=[['All',items.length,''],['Running',items.filter(x=>x.State==='running').length,'good'],['Reserved',items.filter(x=>x.Agent).length,'info'],['Prunable',items.filter(x=>x.Reason==='eligible').length,'merged'],['Unmanaged',items.filter(external).length,'warn']].map(([label,count,tone])=>'<button class="'+tone+'" data-filter="'+label+'">'+label+'<b>'+count+'</b></button>').join('')
+ for(const btn of $('stats').children)btn.onclick=()=>{$('filter').value=btn.dataset.filter;draw()}
  draw()
- }catch(e){$('log').textContent=e.message}
+ }catch(e){$('log').textContent+='Refresh failed: '+e.message}
 }
 function draw(){
- const visible=items.filter(x=>(!$('profile').value||x.Profiles?.[$('profile').value]==='running')&&(!$('review').value||x.Forge===$('review').value)&&(!$('project').value||$('project').value===x.project)&&[x.project,x.path,x.branch,x.Agent,x.ReviewTitle].join(' ').toLowerCase().includes($('query').value.toLowerCase())&&['All',x.kind,x.Dirty?'Dirty':'',x.Agent?'Reserved':'',x.Reason==='eligible'?'Prunable':'',x.State==='running'?'Running':x.State==='stopped'?'Stopped':''].includes($('filter').value))
+ for(const btn of $('stats').children)btn.setAttribute('aria-pressed',String(btn.dataset.filter===$('filter').value))
+ const visible=items.filter(x=>(!$('profile').value||x.Profiles?.[$('profile').value]==='running')&&(!$('review').value||x.Forge===$('review').value)&&(!$('project').value||$('project').value===x.project)&&[x.project,x.path,x.branch,x.Agent,x.ReviewTitle].join(' ').toLowerCase().includes($('query').value.toLowerCase())&&['All',external(x)?'Unmanaged':'',x.kind,x.Dirty?'Dirty':'',x.Agent?'Reserved':'',x.Reason==='eligible'?'Prunable':'',x.State==='running'?'Running':x.State==='stopped'?'Stopped':''].includes($('filter').value))
  selected=new Set([...selected].filter(x=>visible.includes(x)))
- $('bulk').innerHTML=selected.size?selected.size+' selected '+['up','down','release','prune'].map(op=>'<button onclick="act(\''+op+'\',[...selected])">'+op+'</button>').join(''):''
+ $('bulk').textContent=selected.size?selected.size+' selected':''
+ if(selected.size)addActions($('bulk'),[...selected])
+ if(!visible.length){$('rows').textContent='No matching worktrees.';return}
  const cols={branch:'Branch',kind:'Type',Created:'Created',Activity:'Last activity',State:'Profile state',Agent:'Reservation',Forge:'Review',Memory:'Memory',Reason:'Cleanup'}
  $('rows').innerHTML=''
  for(const p of new Set(visible.map(x=>x.project))){
@@ -54,8 +111,14 @@ function draw(){
  d.querySelectorAll('th[data-key]').forEach(th=>th.onclick=()=>{reverse=sort===th.dataset.key&&!reverse;sort=th.dataset.key;draw()})
  for(const x of group){
  const r=d.querySelector('tbody').insertRow()
- r.innerHTML='<td>'+(x.Managed?'<input type="checkbox" aria-label="Select" '+(selected.has(x)?'checked':'')+'>':'')+'</td><td><code>'+esc(x.branch)+'</code></td><td>'+x.kind+'</td><td>'+age(x.Created)+'</td><td>'+ago(x.Activity)+'</td><td><em>'+esc(x.State)+'</em></td><td>'+esc(x.Agent||'—')+'</td><td>'+esc(x.Forge||'—')+'</td><td>'+(x.Memory?Math.round(x.Memory/1048576)+' MB':'—')+'</td><td>'+esc(x.Reason)+'</td>'
- r.onclick=e=>{if(e.target.type==='checkbox'){if(e.target.checked)selected.add(x);else selected.delete(x);draw()}else show(x)}
+ if(external(x))r.className='external'
+ const cells=[x.Managed?'<input type="checkbox" aria-label="Select" '+(selected.has(x)?'checked':'')+'>':'',
+ '<button class="link"><code>'+esc(x.branch)+'</code></button>'+(x.URL?'　<a target="_blank" rel="noopener" href="'+esc(x.URL)+'">Open ↗</a>':''),
+ external(x)?badge('⚠ Unmanaged','warn'):x.kind,age(x.Created),ago(x.Activity),
+ external(x)?'—':state(x.State),x.Agent?badge(x.Agent,'info'):'—',x.Forge?state(x.Forge):'—',
+ x.Memory?Math.round(x.Memory/1048576)+' MB':'—',x.Managed?state(x.Reason):'—']
+ r.innerHTML=cells.map(c=>'<td>'+c+'</td>').join('')
+ r.onclick=e=>{if(e.target.closest("a"))return;if(e.target.type==='checkbox'){if(e.target.checked)selected.add(x);else selected.delete(x);draw()}else show(x)}
  }
  $('rows').append(d)
  }
@@ -65,35 +128,83 @@ function show(x){
  panel.innerHTML='<button onclick="this.parentNode.hidden=true">Close</button><h2>'+esc(x.branch)+'</h2><dl>'+Object.entries({Path:x.path,HEAD:x.head,Unpublished:x.Unpublished,Changes:x.Dirty?'Uncommitted':'Clean',Reservation:x.Agent?x.Agent+' until '+new Date(x.Until*1000).toLocaleString():'Free',Cleanup:x.Reason,Review:x.Forge||'Unknown',Profiles:Object.entries(x.Profiles||{}).map(([k,v])=>k+' · '+v).join(', ')||'None'}).map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(v)+'</dd>').join('')+'</dl>'
  if(x.ReviewURL)panel.innerHTML+='<p><a rel="noopener" target="_blank" href="'+esc(x.ReviewURL)+'">'+esc(x.ReviewTitle)+' ↗</a></p>'
  if(x.URL)panel.innerHTML+='<a rel="noopener" target="_blank" href="'+esc(x.URL)+'">Open preview ↗</a>'
- if(x.Managed)for(const op of ['up','down','release','prune','destroy']){
- const btn=document.createElement('button');btn.textContent=op;btn.disabled=op==='prune'&&x.Reason!=='eligible';if(op==='destroy')btn.className='danger'
- btn.onclick=()=>act(op,[x]);panel.append(btn)
+ if(external(x)){
+  panel.innerHTML='<button onclick="this.parentNode.hidden=true">Close</button><h2>'+esc(x.branch)+'</h2>'+badge('⚠ Unmanaged','warn')+'<p>'+esc(reasons.unmanaged)+'</p><code>'+esc(x.path)+'</code><p>HEAD · '+esc(x.head.slice(0,10))+'</p>'
+ }
+ if(x.Managed){
+  const actions=document.createElement('nav');panel.append(actions);addActions(actions,[x])
+  panel.append(document.createTextNode(reasons[x.Reason]||x.Reason))
  }
 }
-async function act(Op,targets){
- if(Op==='release')targets=targets.filter(x=>x.Agent)
- if(Op==='prune')targets=targets.filter(x=>x.Reason==='eligible')
- if(!targets.length)return
- const Profile=['up','down'].includes(Op)?prompt('Profile (blank for default start or full stop)',''):''
- if(Profile===null)return
- const preview=targets.map(x=>x.path+' '+x.Forge+' '+x.head.slice(0,8)+' · '+x.State+' · '+x.Unpublished+' unpublished'+(x.Dirty?' · dirty':'')+(x.Agent?' · '+x.Agent:'')).join('\n')
- const removal=['destroy','prune'].includes(Op)
- if(!confirm((Op==='release'?'Override active reservations and release':Op)+' '+Profile+'?\n'+preview+(removal?'\nArchive evidence, remove services, volumes, local checkout and local branch. Closed reviews may be unmerged.':'')))return
- let Confirm='',Stopped=false
- if(Op==='destroy'){
- Stopped=confirm('I have stopped all sessions. I accept losing local changes and unpublished commits.')
- if(!Stopped)return
- Confirm=prompt('Type the branch name to destroy it')
- if(Confirm!==targets[0].branch)return
+function addActions(container,targets){
+ const actions={up:'Start',down:'Stop',release:'Release',prune:'Prune',destroy:'Delete worktree'}
+ for(const [op,label] of Object.entries(actions)){
+  if(op==='destroy'&&targets.length!==1)continue
+  const btn=document.createElement('button')
+  btn.textContent=label
+  if(op==='destroy')btn.className='danger'
+  btn.disabled=op==='release'&&!targets.some(x=>x.Agent)
+  btn.onclick=()=>act(op,targets)
+  container.append(btn)
  }
+}
+function ask(title,content,submit,destructive=false,match=null){
+ const dialog=$('decision')
+ dialog.innerHTML='<form method="dialog"><h2 id="question">'+esc(title)+'</h2>'+content+
+ '<footer><button value="cancel" formnovalidate autofocus>'+(submit?'Cancel':'Close')+'</button>'+
+ (submit?'<button value="apply" class="primary '+(destructive?'danger':'')+'">'+esc(submit)+'</button>':'')+'</footer></form>'
+ const form=dialog.firstElementChild
+ if(match!==null){
+  const check=()=>form.querySelector('[value=apply]').disabled=!form.elements.stopped.checked||form.elements.branch.value!==match
+  form.oninput=check;check()
+ }
+ dialog.returnValue='cancel'
+ return new Promise(resolve=>{
+  dialog.onclose=()=>resolve(dialog.returnValue==='apply'?new FormData(form):null)
+  dialog.showModal()
+ })
+}
+async function act(Op,selection){
+ if(busy||selection.some(x=>!x.Managed)||Op==='destroy'&&selection.length!==1)return
+ const allowed=x=>Op==='prune'?x.Reason==='eligible':Op==='release'?!!x.Agent:true
+ const targets=selection.filter(allowed)
+ const destructive=['destroy','prune'].includes(Op)
+ const title={up:'Start services',down:'Stop services',release:'Override reservations',prune:'Prune worktrees',destroy:'Delete worktree'}[Op]
+ let body=selection.map(x=>{
+  let note=x.State+' · '+x.Unpublished+' unpublished commits'+(x.Dirty?' · uncommitted changes':'')+(x.Agent?' · reserved by '+x.Agent:'')
+  if(Op==='prune')note=allowed(x)?(x.Forge==='closed'?'Closed without merge. This branch will be deleted.':'Merged at the local HEAD.'):'Skipped · '+(reasons[x.Reason]||x.Reason)
+  if(Op==='release'&&!x.Agent)note='Skipped · no active reservation'
+  return '<div class="subject"><b>'+esc(x.project)+'</b> / <code>'+esc(x.branch)+'</code> '+badge(allowed(x)?'Selected':'Skipped',allowed(x)?'info':'warn')+'<small>'+esc(x.path)+' · '+esc(x.head.slice(0,8))+'</small><small>'+esc(note)+'</small></div>'
+ }).join('')
+ if(!targets.length)return ask('Nothing to prune','<p>No selected checkout is eligible. Review the reasons below. Use Delete worktree on one managed checkout for manual removal.</p>'+body,null)
+ if(Op==='up'||Op==='down'){
+  const names=Object.keys(targets[0].Profiles||{}).filter(n=>targets.every(t=>Object.hasOwn(t.Profiles||{},n)))
+  body+='<label>Profile<select name="profile"><option value="">'+(Op==='up'?'Project default':'All profiles')+'</option>'+names.map(n=>'<option>'+esc(n)+'</option>').join('')+'</select></label>'
+  if(Op==='down')body+='<p>Keep the checkout, volumes and review data.</p>'
+ }
+ if(Op==='release')body+='<p>This clears reservations. Running agents and services will keep working.</p>'
+ if(destructive)body+='<p>Archive evidence, then delete local services, volumes, checkouts and branches. Remote branches are preserved.</p>'
+ if(Op==='destroy')body+='<label><input type="checkbox" name="stopped" required> I stopped all sessions and accept losing local changes and unpublished commits.</label><label>Type <code>'+esc(targets[0].branch)+'</code> to confirm<input type="text" name="branch" autocomplete="off" required></label>'
+ const answer=await ask(title,body,Op==='prune'?'Prune '+targets.length:title,destructive,Op==='destroy'?targets[0].branch:null)
+ if(!answer)return
  $('detail').hidden=true;$('log').textContent=''
- for(const x of targets){
- const req={Op,ForceRelease:Op==="release",Owner:x.Agent,Until:x.Until,Profile,Path:x.path,Head:x.head,ID:x.ID,Confirm,Stopped}
- $('log').textContent+=Op+' '+x.branch+'… '
- try{try{await api(req)}catch(e){if(Op==='destroy'&&e.message.startsWith('archive failed:')&&confirm('Archive failed. Permanently discard evidence?'))await api({...req,Skip:true});else throw e}
- $('log').textContent+='done\n'}catch(e){$('log').textContent+=e.message+'\n'}
- }
- await refresh()
+ try{
+  for(const [index,x] of targets.entries()){
+   loading(title+' · '+x.branch+' ('+(index+1)+'/'+targets.length+')')
+   const req={Op,Profile:answer.get('profile')||'',ForceRelease:Op==='release',Owner:x.Agent,Until:x.Until,Path:x.path,Head:x.head,ID:x.ID,Confirm:answer.get('branch')||'',Stopped:answer.has('stopped')}
+   try{
+    try{await api(req)}catch(e){
+     if(Op!=='destroy'||!e.message.startsWith('archive failed:'))throw e
+     $('progress').hidden=true
+     if(!await ask('Evidence could not be archived','<p>'+esc(e.message)+'</p><p>Permanently discard evidence for '+esc(x.branch)+'?</p>','Discard evidence and delete',true))throw e
+     loading('Deleting '+x.branch+'…')
+     await api({...req,Skip:true})
+    }
+    $('log').textContent+=x.branch+' · '+title+' completed\n'
+   }catch(e){$('log').textContent+=x.branch+' · '+e.message+'\n'}
+  }
+  await reload()
+ }finally{loading('')}
 }
 refresh()
 </script></html>

@@ -14,6 +14,7 @@ import (
 )
 
 func forge(x *Entry) {
+	x.Reason = "no remote"
 	remote, e := git(x.Primary, "remote", "get-url", "origin")
 	if e != nil {
 		return
@@ -22,6 +23,7 @@ func forge(x *Entry) {
 	defer cancel()
 	var cmd *exec.Cmd
 	var state, sha string
+	x.Reason = "forge unavailable"
 	switch {
 	case strings.HasPrefix(remote, "https://github.com/") || strings.HasPrefix(remote, "git@github.com:"):
 		cmd = exec.CommandContext(ctx, "gh", "pr", "list", "--state", "all", "--head", x.Branch, "--limit", "1", "--json", "state,headRefOid,isCrossRepository,title,url")
@@ -31,7 +33,15 @@ func forge(x *Entry) {
 			State, HeadRefOid, Title, URL string
 			IsCrossRepository             bool
 		}
-		if e != nil || json.Unmarshal(b, &r) != nil || len(r) != 1 || r[0].IsCrossRepository {
+		if e != nil || json.Unmarshal(b, &r) != nil {
+			return
+		}
+		if len(r) != 1 {
+			x.Reason = "no review"
+			return
+		}
+		if r[0].IsCrossRepository {
+			x.Reason = "fork review"
 			return
 		}
 		state = strings.ToLower(r[0].State)
@@ -50,7 +60,15 @@ func forge(x *Entry) {
 			Source            int    `json:"source_project_id"`
 			Target            int    `json:"target_project_id"`
 		}
-		if e != nil || json.Unmarshal(b, &r) != nil || len(r) != 1 || r[0].Source != r[0].Target {
+		if e != nil || json.Unmarshal(b, &r) != nil {
+			return
+		}
+		if len(r) != 1 {
+			x.Reason = "no review"
+			return
+		}
+		if r[0].Source != r[0].Target {
+			x.Reason = "fork review"
 			return
 		}
 		state = r[0].State
@@ -60,9 +78,14 @@ func forge(x *Entry) {
 			x.ReviewURL = r[0].URL
 		}
 	default:
+		x.Reason = "unsupported remote"
 		return
 	}
 	x.Forge = state
+	x.Reason = "review open"
+	if state == "merged" || state == "closed" {
+		x.Reason = "different HEAD"
+	}
 	if (state == "merged" || state == "closed") && sha == x.Head {
 		x.Reason = "eligible"
 	}

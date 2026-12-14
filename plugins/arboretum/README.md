@@ -15,4 +15,42 @@ Linked checkouts retain their existing Make hook.
 | [arboretum-setup](skills/arboretum-setup/SKILL.md) | Configure a project and prove isolation |
 | SessionStart | Detect projects with arboretum.toml in the Primary |
 
+## Install the CLI
+
+Install Git, GNU Make and Go 1.27.5 or later inside Linux or WSL2. Until the first release, build the development branch in a fresh directory.
+
+```sh
+git clone --branch feat/v0.1.0 https://github.com/GregoireGiraud/arboretum.git
+cd arboretum
+make build
+install -Dm755 bin/arb "$HOME/.local/bin/arb"
+export PATH="$HOME/.local/bin:$PATH"
+command -v arb
+arb --version
+arb doctor
+arb list
+```
+
+Persist the export in your shell profile and restart your editor or agent in that environment. To update, stop any running dashboard with `arb dashboard stop`, run `git pull --ff-only` in the source checkout, rebuild and repeat the install command. Reopen with `arb dashboard`.
+
+## Install the plugin
+
+Choose your client. If the AI Tooling marketplace is already registered, skip the first command in its pair. The catalog must include Arboretum ([AI Tooling !56](https://gitlab.com/GregoireGiraud/ai-tooling/-/merge_requests/56)).
+
+```sh
+# Codex
+codex plugin marketplace add https://gitlab.com/GregoireGiraud/ai-tooling.git
+codex plugin add arboretum@ai-tooling
+
+# Claude Code
+claude plugin marketplace add https://gitlab.com/GregoireGiraud/ai-tooling.git
+claude plugin install arboretum@ai-tooling
+
+# Copilot
+copilot plugin marketplace add https://gitlab.com/GregoireGiraud/ai-tooling.git
+copilot plugin install arboretum@ai-tooling
+```
+
+Start a new session in a repository with `arboretum.toml`. The hook reports the CLI version and checkout availability. If it reports a missing binary, check `command -v arb` inside the agent environment. Use the arboretum-setup skill to onboard a project.
+
 Existing Make-only projects can keep the legacy worktrees plugin until they migrate.

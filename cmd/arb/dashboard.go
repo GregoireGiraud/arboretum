@@ -157,9 +157,13 @@ func (a *Engine) dashboard(mode string) error {
 				http.Error(w, e.Error(), 500)
 				return
 			}
+			var jobs sync.WaitGroup
+			slots := make(chan struct{}, 4)
 			for i := range rows {
-				a.inspect(&rows[i])
+				slots <- struct{}{}
+				jobs.Go(func() { defer func() { <-slots }(); a.inspect(&rows[i]) })
 			}
+			jobs.Wait()
 			json.NewEncoder(w).Encode(rows)
 			return
 		}
@@ -187,7 +191,7 @@ func (a *Engine) dashboard(mode string) error {
 			if e != nil {
 				return
 			}
-			c.SetDeadline(time.Now().Add(time.Second))
+			c.SetReadDeadline(time.Now().Add(time.Second))
 			var command string
 			fmt.Fscanln(c, &command)
 			switch command {

@@ -14,9 +14,10 @@ import (
 )
 
 type Config struct {
-	Dashboard struct{ Port int }
-	Roots     []string `toml:"roots"`
-	Home      string   `toml:"worktree_home"`
+	Reservation struct{ Duration string }
+	Dashboard   struct{ Port int }
+	Roots       []string `toml:"roots"`
+	Home        string   `toml:"worktree_home"`
 }
 type Tree struct {
 	Project string `json:"project"`

@@ -25,6 +25,9 @@ type Project struct {
 	Environment struct {
 		Default string `toml:"default_profile"`
 	}
+	Web struct {
+		PrimaryURL string `toml:"primary_url"`
+	}
 	Profiles map[string]Profile
 	Archive  struct{ Paths []string }
 }
@@ -33,7 +36,10 @@ type Profile struct {
 	Up, Down, Status []string
 }
 type Entry struct {
-	Profiles map[string]string
+	ReviewURL, ReviewTitle string
+	Locked                 bool
+	Unpublished            int
+	Profiles               map[string]string
 	Tree
 	Primary                   string
 	ID                        string
@@ -71,6 +77,11 @@ func connect() (*Engine, error) {
 		return nil, e
 	}
 	_, e = db.Exec("CREATE TABLE IF NOT EXISTS trees(path TEXT PRIMARY KEY,identity TEXT,created INTEGER,agent TEXT DEFAULT '',until INTEGER DEFAULT 0,trust TEXT DEFAULT '',ready INTEGER DEFAULT 0)")
+	if e != nil {
+		db.Close()
+		return nil, e
+	}
+	_, e = db.Exec("CREATE TABLE IF NOT EXISTS approvals(root TEXT PRIMARY KEY, digest TEXT NOT NULL)")
 	return &Engine{db, d, c}, e
 }
 func (a *Engine) entries() ([]Entry, error) {
@@ -88,6 +99,8 @@ func (a *Engine) entries() ([]Entry, error) {
 		dir, err := git(t.Path, "rev-parse", "--absolute-git-dir")
 		if err == nil {
 			x.ID = digest(primary + "\n" + dir + "\n" + t.Branch)[:16]
+			_, lockErr := os.Stat(filepath.Join(dir, "locked"))
+			x.Locked = lockErr == nil
 			var id string
 			err = a.db.QueryRow("SELECT identity,created,agent,until FROM trees WHERE path=?", t.Path).Scan(&id, &x.Created, &x.Agent, &x.Until)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -96,6 +109,11 @@ func (a *Engine) entries() ([]Entry, error) {
 			x.Managed = t.Kind == "Linked" && id == x.ID && x.Branch != "(detached)" && marker(dir) == id
 			if f, e := os.Stat(filepath.Join(dir, "logs/HEAD")); e == nil {
 				x.Activity = f.ModTime().Unix()
+			}
+		}
+		if t.Kind == "Linked" {
+			if n, err := git(t.Path, "rev-list", "--count", "HEAD", "--not", "--remotes"); err == nil {
+				fmt.Sscan(n, &x.Unpublished)
 			}
 		}
 		if x.Until <= time.Now().Unix() {
@@ -164,7 +182,7 @@ func (a *Engine) selectTree(name string, o Options, create bool) (Entry, error) 
 		if !create && name != "" && x.Branch != name && x.Path != name {
 			continue
 		}
-		if o.Repo == "" && local == x.Primary && (create || name != "" || x.Path == cur) {
+		if (o.Repo == "" || x.Path == cur) && local == x.Primary && (create || name != "" || x.Path == cur) {
 			return x, nil
 		}
 		if name != "" || create || x.Kind == "Primary" {
@@ -258,6 +276,9 @@ func (a *Engine) create(p Entry, name string, o Options) error {
 	return a.action(x, op, o)
 }
 func (a *Engine) action(x Entry, op string, o Options) error {
+	if op == "trust" && x.Kind == "Primary" {
+		return a.recipe(x, op, o)
+	}
 	if !x.Managed {
 		return errors.New("only managed linked checkouts are eligible")
 	}
@@ -303,8 +324,22 @@ func register(root *cobra.Command) {
 			if len(args) > 0 {
 				name = args[0]
 			}
+			if op == "reserve" && !cmd.Flags().Changed("duration") && a.cfg.Reservation.Duration != "" {
+				d, err := time.ParseDuration(a.cfg.Reservation.Duration)
+				if err != nil {
+					return err
+				}
+				o.Duration = d
+			}
 			if op == "dashboard" {
 				return a.dashboard(name)
+			}
+			if op == "prune" && o.Apply && name != "" {
+				target, err := a.selectTree(name, o, false)
+				if err != nil {
+					return err
+				}
+				name = target.Path
 			}
 			if op == "prune" && o.Apply && name == "" && !o.All {
 				return errors.New("select a branch or confirm --all")
@@ -325,7 +360,7 @@ func register(root *cobra.Command) {
 				var selected []Entry
 				for i := range rows {
 					x := &rows[i]
-					if o.Repo != "" && x.Project != o.Repo || name != "" && x.Branch != name && x.Path != name {
+					if o.Repo != "" && x.Project != o.Repo && x.Primary != o.Repo || name != "" && x.Branch != name && x.Path != name {
 						continue
 					}
 					if op == "down" {
@@ -363,6 +398,13 @@ func register(root *cobra.Command) {
 			}
 			if op == "create" {
 				return a.create(x, name, o)
+			}
+			if op == "open" && x.Kind == "Primary" {
+				a.inspect(&x)
+				if x.URL == "" {
+					return errors.New("no available primary URL")
+				}
+				return openBrowser(x.URL)
 			}
 			return a.action(x, op, o)
 		}}

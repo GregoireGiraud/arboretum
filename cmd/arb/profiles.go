@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -49,6 +50,10 @@ func (a *Engine) trusted(x Entry) error {
 		return e
 	}
 	if approved != hash {
+		var primary string
+		if a.db.QueryRow("SELECT digest FROM approvals WHERE root=?", x.Primary).Scan(&primary) == nil && primary == hash {
+			return nil
+		}
 		return fmt.Errorf("review recipes and run arb trust %s --approve %s", x.Path, hash)
 	}
 	return nil
@@ -62,7 +67,11 @@ func (a *Engine) run(x Entry, c Project, op, name string) ([]byte, error) {
 	if len(argv) == 0 {
 		argv = []string{"make", "--silent", "arb-" + op}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	timeout := 15 * time.Minute
+	if op == "status" {
+		timeout = 12 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = x.Primary
@@ -133,12 +142,34 @@ func (a *Engine) probe(x Entry, c Project, n string) (string, string, int64) {
 func (a *Engine) inspect(x *Entry) {
 	x.Memory = dockerMemory(x.ID, x.Path)
 	x.Reason = "unmanaged"
+	if x.Kind == "Primary" {
+		c, e := project(x.Primary)
+		if e != nil {
+			return
+		}
+		u, e := url.Parse(c.Web.PrimaryURL)
+		if e != nil || u.User != nil || u.Scheme != "https" || !(strings.HasSuffix(u.Hostname(), ".local") || strings.HasSuffix(u.Hostname(), ".localhost")) {
+			return
+		}
+		client := http.Client{Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		res, e := client.Head(u.String())
+		if e == nil {
+			res.Body.Close()
+			if res.StatusCode < 500 {
+				x.URL = u.String()
+				x.State = "running"
+			}
+		}
+		return
+	}
 	if !x.Managed {
 		return
 	}
 	x.Reason = "unverified"
 
-	if x.Dirty {
+	if x.Locked {
+		x.Reason = "locked"
+	} else if x.Dirty {
 		x.Reason = "dirty"
 	} else if x.Agent != "" {
 		x.Reason = "reserved"
@@ -184,6 +215,10 @@ func (a *Engine) recipe(x Entry, op string, o Options) error {
 		if o.Confirm != h {
 			return fmt.Errorf("review %s and %s then repeat with --approve %s", x.Primary, x.Path, h)
 		}
+		if x.Kind == "Primary" {
+			_, e = a.db.Exec("INSERT OR REPLACE INTO approvals(root,digest) VALUES(?,?)", x.Primary, h)
+			return e
+		}
 		_, e = a.db.Exec("UPDATE trees SET trust=? WHERE path=?", h, x.Path)
 		return e
 	case "remove", "prune", "destroy":
@@ -201,6 +236,18 @@ func (a *Engine) recipe(x Entry, op string, o Options) error {
 	var ready int
 	if e = a.db.QueryRow("SELECT ready FROM trees WHERE path=?", x.Path).Scan(&ready); e != nil {
 		return e
+	}
+	if op == "up" {
+		requested := o.Profile
+		if requested == "" {
+			requested = c.Environment.Default
+		}
+		if requested == "" {
+			requested = "qa"
+		}
+		if _, err := order(c, requested); err != nil {
+			return err
+		}
 	}
 	if op == "bootstrap" || op == "up" && ready == 0 {
 		if _, e = a.run(x, c, "bootstrap", ""); e != nil {

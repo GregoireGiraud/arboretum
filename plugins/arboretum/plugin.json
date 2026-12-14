@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "arboretum",
+  "version": "0.1.0",
+  "description": "Manage Git worktrees and review environments with the Arboretum CLI.",
+  "author": {"name": "Gregoire Giraud"},
+  "license": "MIT",
+  "repository": "https://github.com/GregoireGiraud/arboretum",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Arboretum",
+        "shortDescription": "Manage Git worktrees and review environments with arb.",
+        "longDescription": "Discover checkouts, reserve workspaces, run profiles and onboard repositories to Arboretum.",
+        "developerName": "Gregoire Giraud",
+        "category": "developer-tools",
+        "capabilities": ["Interactive", "Write"],
+        "defaultPrompt": "Inspect this repository with Arboretum and recommend a checkout."
+      },
+      "hooks": "./com.openai/hooks.json"
+    }
+  }
+}

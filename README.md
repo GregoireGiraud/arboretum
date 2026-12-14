@@ -140,3 +140,7 @@ MIT. The demo kit comes from [AI Tooling](https://gitlab.com/GregoireGiraud/ai-t
 [CLI inventory](docs/demo/inventory.webm) · [HTTPS dashboard](docs/demo/dashboard.webm)
 
 ![Linked checkout details](docs/demo/dashboard.png)
+
+## Agent plugin
+
+The optional [Arboretum plugin](plugins/arboretum/README.md) provides project setup and worktree guidance. Install the CLI independently.

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arboretum · Worktrees</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f6f3;--panel:white;--fg:#172c27;--line:#dce4df;--muted:#526961;--accent:#11654d;--soft:#dfefe6}
+@media(prefers-color-scheme:dark){:root{--bg:#101916;--panel:#172420;--fg:#ecf3ed;--line:#304139;--muted:#a3b8af;--accent:#88d9b6;--soft:#253f34}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui}header{background:#103e31;color:white;display:flex;align-items:center;padding:15px 5%;gap:12px}header b{font-size:21px;letter-spacing:-.7px}header span{margin-left:auto;font-size:12px}
+main{width:90%;margin:36px auto}h1{font-size:28px;letter-spacing:-1px;margin:0}p,small,th{color:var(--muted)}
+button,input,select{background:var(--panel);color:var(--fg);padding:8px 13px;border:1px solid var(--line);border-radius:7px;font:inherit}button,summary,tr{cursor:pointer}button:hover,tr:hover{background:var(--soft)}input[type=search]{flex:1;min-width:190px}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}details,aside{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:14px 0;overflow:auto}summary{font-weight:650;padding:14px 18px}table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{text-align:left;padding:10px 14px;border-top:1px solid var(--line)}th{font-size:11px;letter-spacing:.07em;text-transform:uppercase;cursor:pointer}code{font:13px monospace}em{color:var(--accent);font-style:normal;background:var(--soft);border-radius:6px;padding:4px 8px}aside{position:fixed;inset:0 0 0 auto;margin:0;padding:24px;width:min(450px,100%);box-shadow:-12px 0 50px #0002;overflow-wrap:anywhere}dt{font-weight:600;margin-top:12px}dd{margin:0}a{color:var(--accent)}.danger{color:#d34b42}#log{white-space:pre-wrap}
+</style>
+<header><svg width="30" height="32" fill="none" stroke="#abedc9" stroke-width="2.4"><path d="M15 30V6M15 22L5 12M15 17L25 7"/><circle cx="5" cy="10" r="3"/><circle cx="15" cy="4" r="3"/><circle cx="25" cy="5" r="3"/></svg><b>Arboretum</b><span id="time"></span><button onclick="refresh()">↻ Refresh</button></header>
+<main><h1>Worktrees</h1><p id="stats"></p>
+<nav><input id="query" type="search" placeholder="Search projects, branches and paths" oninput="draw()">
+<select id="filter" onchange="draw()"><option>All</option><option>Running</option><option>Stopped</option><option>Reserved</option><option>Prunable</option><option>Dirty</option><option>Primary</option><option>Linked</option></select>
+<select id="project" onchange="draw()"></select></nav>
+<nav id="bulk"></nav><div id="log" role="status"></div><section id="rows"></section></main>
+<aside id="detail" hidden></aside>
+<script>
+const $=id=>document.getElementById(id)
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+let items=[],selected=new Set(),sort='branch',reverse=false
+const age=t=>!t?'—':new Intl.DateTimeFormat(undefined,{dateStyle:'medium'}).format(t*1000)
+const ago=t=>!t?'—':Math.floor((Date.now()/1000-t)/60)+' min ago'
+async function api(data){
+ const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+ if(!res.ok)throw Error(await res.text())
+ return res.json()
+}
+async function refresh(){
+ try{
+ items=await api({Op:'list'});selected.clear()
+ let projects=[...new Set(items.map(x=>x.project))]
+ const p=$('project'),previous=p.value
+ p.replaceChildren(new Option('All projects',''),...projects.map(v=>new Option(v,v)))
+ if(projects.includes(previous))p.value=previous
+ $('time').textContent='Updated '+new Date().toLocaleTimeString()
+ $('stats').textContent=[projects.length+' projects',items.length+' worktrees',items.filter(x=>x.State==='running').length+' running',items.filter(x=>x.Agent).length+' reserved',items.filter(x=>x.Reason==='eligible').length+' prunable'].join('   ·   ')
+ draw()
+ }catch(e){$('log').textContent=e.message}
+}
+function draw(){
+ const visible=items.filter(x=>(!$('project').value||$('project').value===x.project)&&[x.project,x.path,x.branch,x.Agent].join(' ').toLowerCase().includes($('query').value.toLowerCase())&&['All',x.kind,x.Dirty?'Dirty':'',x.Agent?'Reserved':'',x.Reason==='eligible'?'Prunable':'',x.State==='running'?'Running':x.State==='stopped'?'Stopped':''].includes($('filter').value))
+ selected=new Set([...selected].filter(x=>visible.includes(x)))
+ $('bulk').innerHTML=selected.size?selected.size+' selected '+['up','down','release','prune'].map(op=>'<button onclick="act(\''+op+'\',[...selected])">'+op+'</button>').join(''):''
+ const cols={branch:'Branch',kind:'Type',Created:'Created',Activity:'Last activity',State:'Profile state',Agent:'Reservation',Forge:'Review',Memory:'Memory',Reason:'Cleanup'}
+ $('rows').innerHTML=''
+ for(const p of new Set(visible.map(x=>x.project))){
+ const group=visible.filter(x=>x.project===p).sort((a,b)=>String(a[sort]).localeCompare(String(b[sort]),undefined,{numeric:true})*(reverse?-1:1))
+ const d=document.createElement('details');d.open=true
+ d.innerHTML='<summary>'+esc(p)+'　<small>'+group.length+'</small></summary><table><thead><tr><th></th>'+Object.entries(cols).map(([k,v])=>'<th data-key="'+k+'">'+v+'</th>').join('')+'</tr></thead><tbody></tbody></table>'
+ d.querySelectorAll('th[data-key]').forEach(th=>th.onclick=()=>{reverse=sort===th.dataset.key&&!reverse;sort=th.dataset.key;draw()})
+ for(const x of group){
+ const r=d.querySelector('tbody').insertRow()
+ r.innerHTML='<td>'+(x.Managed?'<input type="checkbox" aria-label="Select" '+(selected.has(x)?'checked':'')+'>':'')+'</td><td><code>'+esc(x.branch)+'</code></td><td>'+x.kind+'</td><td>'+age(x.Created)+'</td><td>'+ago(x.Activity)+'</td><td><em>'+esc(x.State)+'</em></td><td>'+esc(x.Agent||'—')+'</td><td>'+esc(x.Forge||'—')+'</td><td>'+(x.Memory?Math.round(x.Memory/1048576)+' MB':'—')+'</td><td>'+esc(x.Reason)+'</td>'
+ r.onclick=e=>{if(e.target.type==='checkbox'){if(e.target.checked)selected.add(x);else selected.delete(x);draw()}else show(x)}
+ }
+ $('rows').append(d)
+ }
+}
+function show(x){
+ const panel=$('detail');panel.hidden=false
+ panel.innerHTML='<button onclick="this.parentNode.hidden=true">Close</button><h2>'+esc(x.branch)+'</h2><dl>'+Object.entries({Path:x.path,HEAD:x.head,Changes:x.Dirty?'Uncommitted':'Clean',Reservation:x.Agent?x.Agent+' until '+new Date(x.Until*1000).toLocaleString():'Free',Cleanup:x.Reason,Review:x.Forge||'Unknown'}).map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(v)+'</dd>').join('')+'</dl>'
+ if(x.URL)panel.innerHTML+='<a rel="noopener" target="_blank" href="'+esc(x.URL)+'">Open preview ↗</a>'
+ if(x.Managed)for(const op of ['up','down','release','prune','destroy']){
+ const btn=document.createElement('button');btn.textContent=op;btn.disabled=op==='prune'&&x.Reason!=='eligible';if(op==='destroy')btn.className='danger'
+ btn.onclick=()=>act(op,[x]);panel.append(btn)
+ }
+}
+async function act(Op,targets){
+ if(Op==='prune')targets=targets.filter(x=>x.Reason==='eligible')
+ if(!targets.length)return
+ const Profile=['up','down'].includes(Op)?prompt('Profile (blank for default start or full stop)',''):''
+ if(Profile===null)return
+ const preview=targets.map(x=>x.path+' '+x.Forge+' '+x.head.slice(0,8)).join('\n')
+ const removal=['destroy','prune'].includes(Op)
+ if(!confirm(Op+' '+Profile+'?\n'+preview+(removal?'\nArchive evidence, remove services, volumes, local checkout and local branch. Closed reviews may be unmerged.':'')))return
+ let Confirm='',Stopped=false
+ if(Op==='destroy'){
+ Stopped=confirm('I have stopped all sessions. I accept losing local changes and unpublished commits.')
+ if(!Stopped)return
+ Confirm=prompt('Type the branch name to destroy it')
+ if(Confirm!==targets[0].branch)return
+ }
+ $('detail').hidden=true;$('log').textContent=''
+ for(const x of targets){
+ const req={Op,Profile,Path:x.path,Head:x.head,ID:x.ID,Confirm,Stopped}
+ $('log').textContent+=Op+' '+x.branch+'… '
+ try{try{await api(req)}catch(e){if(Op==='destroy'&&e.message.startsWith('archive failed:')&&confirm('Archive failed. Permanently discard evidence?'))await api({...req,Skip:true});else throw e}
+ $('log').textContent+='done\n'}catch(e){$('log').textContent+=e.message+'\n'}
+ }
+ await refresh()
+}
+refresh()
+</script></html>

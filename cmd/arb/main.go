@@ -14,8 +14,9 @@ import (
 )
 
 type Config struct {
-	Roots []string `toml:"roots"`
-	Home  string   `toml:"worktree_home"`
+	Dashboard struct{ Port int }
+	Roots     []string `toml:"roots"`
+	Home      string   `toml:"worktree_home"`
 }
 type Tree struct {
 	Project string `json:"project"`
@@ -157,6 +158,7 @@ func main() {
 	}}
 	list.Flags().BoolVar(&asJSON, "json", false, "Print JSON")
 	root.AddCommand(list)
+	register(root)
 	if e := root.Execute(); e != nil {
 		os.Exit(1)
 	}

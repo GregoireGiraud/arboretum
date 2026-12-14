@@ -33,3 +33,15 @@ func TestRecipeFile(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewURL(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"https://abc.cedar.localhost:3000/": true, "http://localhost:56609/": true, "http://127.0.0.1:8080/": true,
+		"http://localhost/": false, "http://abc.cedar.localhost:3000/": false, "https://example.com/": false,
+		"http://user@localhost:80/": false, "ftp://localhost:21/": false,
+	} {
+		if previewURL(raw) != want {
+			t.Error(raw, !want)
+		}
+	}
+}

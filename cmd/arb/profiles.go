@@ -69,6 +69,22 @@ func recipeFile(p string) bool {
 	return strings.Contains(base, "makefile") || strings.HasPrefix(base, "compose") || strings.HasPrefix(base, "docker-compose") || strings.HasPrefix(base, "dockerfile") || strings.HasSuffix(base, ".sh") || strings.HasSuffix(base, ".mk") || p == "arboretum.toml"
 }
 
+// previewURL accepts HTTPS on *.localhost, or plain HTTP on a loopback port: OAuth providers only
+// accept http://localhost with any port as a redirect URI (RFC 8252, section 7.3).
+func previewURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil {
+		return false
+	}
+	switch u.Scheme {
+	case "https":
+		return strings.HasSuffix(u.Hostname(), ".localhost")
+	case "http":
+		return (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1") && u.Port() != ""
+	}
+	return false
+}
+
 func (a *Engine) trusted(x Entry) error {
 	var approved string
 	if e := a.db.QueryRow("SELECT trust FROM trees WHERE path=?", x.Path).Scan(&approved); e != nil {
@@ -160,8 +176,7 @@ func (a *Engine) probe(x Entry, c Project, n string) (string, string, int64) {
 	}
 	b, e := a.run(x, c, "status", n)
 	if e == nil && json.Unmarshal(b, &s) == nil && s.State != "" {
-		u, err := url.Parse(s.URL)
-		if err != nil || u.User != nil || u.Scheme != "https" || !strings.HasSuffix(u.Hostname(), ".localhost") || s.State != "running" {
+		if !previewURL(s.URL) || s.State != "running" {
 			s.URL = ""
 		}
 		return s.State, s.URL, s.Memory

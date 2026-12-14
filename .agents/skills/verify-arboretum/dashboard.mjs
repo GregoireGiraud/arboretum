@@ -1,7 +1,7 @@
 import {spawn,execFileSync} from 'node:child_process'
 import {connect} from 'node:net'
 import {setTimeout as wait} from 'node:timers/promises'
-import {mkdirSync,writeFileSync,readFileSync} from 'node:fs'
+import {existsSync,mkdirSync,readdirSync,writeFileSync,readFileSync} from 'node:fs'
 import {strict as assert} from 'node:assert'
 import {chromium} from 'playwright'
 import {extractFrame} from './kit/demo-kit.mjs'
@@ -24,6 +24,10 @@ export async function dashboard(root,env,dir,guard) {
  mkdirSync(d,{recursive:true})
  run('certutil','-A','-d','sql:'+d,'-n','Arboretum','-t','C,,','-i',ca+'/rootCA.pem')
  }
+ const branch='demo/remove'
+ const checkout=arb('create',branch,'--git-only').trim()
+ assert(checkout.startsWith(env.WT_HOME+'/'))
+ arb('reserve',branch,'--agent','Demo')
  const server=spawn(binary,['dashboard','serve'],{env,cwd:env.HOME,stdio:'inherit'})
  let browser
  try{
@@ -43,11 +47,48 @@ export async function dashboard(root,env,dir,guard) {
  assert.equal(await page.evaluate(async url=>(await fetch(url)).status,link),403)
  await page.screencast.start({path:dir+'/dashboard.webm'})
  await page.waitForTimeout(600)
- await page.locator('#filter').selectOption({label:'Linked'})
+ await page.locator('#filter').selectOption({label:'Unmanaged'})
  assert.equal(await page.locator('tbody tr').count(),1)
  await page.waitForTimeout(500)
  await page.locator('tbody tr').first().click()
+ assert.equal(await page.locator('#detail .danger').count(),0)
+ await page.locator('#detail button').click()
+ await page.locator('#filter').selectOption({label:'All'})
+ await page.locator('tbody input').check()
+ const bulk=page.locator('#bulk')
+ await bulk.getByText('Prune',{exact:true}).click()
+ const dialog=page.locator('dialog')
+ await dialog.getByText('Nothing to prune').waitFor()
+ await dialog.getByText('Close',{exact:true}).click()
  await page.screenshot({path:dir+'/dashboard.png'})
+ await bulk.getByText('Release',{exact:true}).click()
+ await page.route('**/api',async route=>{
+  if(route.request().postDataJSON().Op==='release')await wait(400)
+  await route.continue()
+ })
+ await dialog.locator('[value=apply]').click()
+ await page.locator('#progress').waitFor()
+ assert(await page.locator('main').evaluate(el=>el.inert))
+ await page.locator('#progress').waitFor({state:'hidden'})
+ await page.locator('tbody input').check()
+ await bulk.getByText('Prune',{exact:true}).click()
+ await dialog.getByText(/No origin remote/).waitFor()
+ await dialog.getByText('Close',{exact:true}).click()
+ mkdirSync(checkout+'/.verify/evidence',{recursive:true})
+ writeFileSync(checkout+'/.verify/evidence/demo.txt','preserve')
+ await bulk.getByText('Delete worktree').click()
+ await dialog.locator('[name=stopped]').check()
+ await dialog.locator('[name=branch]').fill('wrong')
+ assert(await dialog.locator('[value=apply]').isDisabled())
+ await dialog.locator('[name=branch]').fill(branch)
+ await page.screenshot({path:dir+'/delete.png'})
+ await dialog.locator('[value=apply]').click()
+ await page.getByText(/Delete worktree completed/).waitFor()
+ assert(!existsSync(checkout))
+ assert(!JSON.parse(arb('list','--json')).some(row=>row.branch===branch))
+ const archives=env.XDG_DATA_HOME+'/arboretum/archives'
+ const evidence=readdirSync(archives,{recursive:true}).find(name=>name.endsWith('/demo.txt'))
+ assert.equal(readFileSync(archives+'/'+evidence,'utf8'),'preserve')
  await page.waitForTimeout(1000)
  await page.screencast.stop()
  await extractFrame(browser,dir+'/dashboard.webm',0,dir+'/dashboard-first.png',viewport)

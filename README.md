@@ -4,15 +4,21 @@ Manage Git worktrees across local projects from Linux or WSL2. The CLI works ind
 
 ## Build and install
 
-This branch is the development version. Install Go 1.27.5 or later, Git and GNU Make.
+Install Git, GNU Make and Go 1.27.5 or later inside Linux or WSL2. Until the first release, build the development branch in a fresh directory.
 
 ```sh
+git clone --branch feat/v0.1.0 https://github.com/GregoireGiraud/arboretum.git
+cd arboretum
 make build
 install -Dm755 bin/arb "$HOME/.local/bin/arb"
 export PATH="$HOME/.local/bin:$PATH"
+command -v arb
+arb --version
 arb doctor
 arb list
 ```
+
+Persist the export in your shell profile and restart your editor or agent in that environment. To update, stop any running dashboard with `arb dashboard stop`, run `git pull --ff-only` in the source checkout, rebuild and repeat the install command. Reopen with `arb dashboard`.
 
 For a published release download the Linux archive matching your machine (amd64 or arm64) and SHA256SUMS from the same GitHub release. In an empty directory containing those files run
 
@@ -125,7 +131,7 @@ A 403 is expected without a session. For renewal stop the server, move dashboard
 
 ## Cleanup
 
-Review arb prune before using arb prune BRANCH --apply or arb prune --all --apply. Install and authenticate gh or glab for the corresponding forge. Unavailable reviews remain unverified. A clean checkout at the exact source SHA of a merged **or closed, unmerged** review can be eligible. Pruning deletes the local branch, checkout and managed resources. It never deletes a remote branch. The dashboard offers individual and bulk confirmation. Forced destruction is individual. Stop external sessions yourself before confirming.
+Review arb prune before using arb prune BRANCH --apply or arb prune --all --apply. Install and authenticate gh or glab for the corresponding forge. Unavailable reviews remain unverified. A clean checkout at the exact source SHA of a merged **or closed, unmerged** review can be eligible. Pruning deletes the local branch, checkout and managed resources. It never deletes a remote branch. The dashboard offers individual and bulk confirmation. Select one managed row or open its details and choose **Delete worktree** to remove it even without an eligible review. Confirm that sessions are stopped and type the exact branch name. Prune lists blocked checkouts and only removes eligible ones. Stop external sessions yourself before confirming.
 
 arb remove BRANCH --confirm BRANCH keeps the local branch. Evidence directories are archived before removal under the data directory, normally ~/.local/share/arboretum/archives. Keep other valuable files elsewhere. Ignored files and application volumes may be lost.
 
@@ -142,5 +148,23 @@ MIT. The demo kit comes from [AI Tooling](https://gitlab.com/GregoireGiraud/ai-t
 ![Linked checkout details](docs/demo/dashboard.png)
 
 ## Agent plugin
+
+Choose your client. If the AI Tooling marketplace is already registered, skip the first command in its pair. The catalog must include Arboretum ([AI Tooling !56](https://gitlab.com/GregoireGiraud/ai-tooling/-/merge_requests/56)).
+
+```sh
+# Codex
+codex plugin marketplace add https://gitlab.com/GregoireGiraud/ai-tooling.git
+codex plugin add arboretum@ai-tooling
+
+# Claude Code
+claude plugin marketplace add https://gitlab.com/GregoireGiraud/ai-tooling.git
+claude plugin install arboretum@ai-tooling
+
+# Copilot
+copilot plugin marketplace add https://gitlab.com/GregoireGiraud/ai-tooling.git
+copilot plugin install arboretum@ai-tooling
+```
+
+Start a new session in a repository with `arboretum.toml`. The hook reports the CLI version and checkout availability. If it reports a missing binary, check `command -v arb` inside the agent environment. Use the arboretum-setup skill to onboard a project.
 
 The optional [Arboretum plugin](plugins/arboretum/README.md) provides project setup and worktree guidance. Install the CLI independently.

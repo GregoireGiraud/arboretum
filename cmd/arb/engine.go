@@ -1,0 +1,386 @@
+package main
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/pelletier/go-toml/v2"
+	"github.com/spf13/cobra"
+	_ "modernc.org/sqlite"
+)
+
+type Project struct {
+	Git struct {
+		Base string
+		Max  int `toml:"max_worktrees"`
+	}
+	Environment struct {
+		Default string `toml:"default_profile"`
+	}
+	Profiles map[string]Profile
+	Archive  struct{ Paths []string }
+}
+type Profile struct {
+	Depends          []string `toml:"depends_on"`
+	Up, Down, Status []string
+}
+type Entry struct {
+	Tree
+	Primary                   string
+	ID                        string
+	Created                   int64
+	Agent                     string
+	Until                     int64
+	Managed                   bool
+	Dirty                     bool
+	Activity                  int64
+	State, URL, Forge, Reason string
+	Memory                    int64
+}
+type Engine struct {
+	db  *sql.DB
+	dir string
+	cfg Config
+}
+
+func digest(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
+func connect() (*Engine, error) {
+	c, e := config()
+	if e != nil {
+		return nil, e
+	}
+	d := os.Getenv("XDG_DATA_HOME")
+	if d == "" {
+		d = expand("~/.local/share")
+	}
+	d = filepath.Join(d, "arboretum")
+	if e = os.MkdirAll(d, 0700); e != nil {
+		return nil, e
+	}
+	db, e := sql.Open("sqlite", filepath.Join(d, "arboretum.db")+"?_pragma=busy_timeout(5000)")
+	if e != nil {
+		return nil, e
+	}
+	_, e = db.Exec("CREATE TABLE IF NOT EXISTS trees(path TEXT PRIMARY KEY,identity TEXT,created INTEGER,agent TEXT DEFAULT '',until INTEGER DEFAULT 0,trust TEXT DEFAULT '',ready INTEGER DEFAULT 0)")
+	return &Engine{db, d, c}, e
+}
+func (a *Engine) entries() ([]Entry, error) {
+	rows, e := inventory(a.cfg)
+	if e != nil {
+		return nil, e
+	}
+	result := []Entry{}
+	primary := ""
+	for _, t := range rows {
+		if t.Kind == "Primary" {
+			primary = t.Path
+		}
+		x := Entry{Tree: t, Primary: primary, State: "unknown"}
+		dir, err := git(t.Path, "rev-parse", "--absolute-git-dir")
+		if err == nil {
+			x.ID = digest(primary + "\n" + dir + "\n" + t.Branch)[:16]
+			var id string
+			err = a.db.QueryRow("SELECT identity,created,agent,until FROM trees WHERE path=?", t.Path).Scan(&id, &x.Created, &x.Agent, &x.Until)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+			x.Managed = t.Kind == "Linked" && id == x.ID && x.Branch != "(detached)" && marker(dir) == id
+			if f, e := os.Stat(filepath.Join(dir, "logs/HEAD")); e == nil {
+				x.Activity = f.ModTime().Unix()
+			}
+		}
+		if x.Until <= time.Now().Unix() {
+			x.Agent = ""
+		}
+		s, err := git(t.Path, "status", "--porcelain")
+		x.Dirty = err != nil || s != ""
+		result = append(result, x)
+	}
+	return result, nil
+}
+func marker(dir string) string {
+	b, _ := os.ReadFile(filepath.Join(dir, "arboretum-id"))
+	return string(b)
+}
+func (a *Engine) lock(key string) (func(), error) {
+	f, e := os.OpenFile(filepath.Join(a.dir, digest(key)+".lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if e != nil {
+		return nil, e
+	}
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		f.Close()
+		return nil, errors.New("operation in progress")
+	}
+	return func() { f.Close() }, nil
+}
+func project(p string) (Project, error) {
+	var cfg Project
+	b, e := os.ReadFile(filepath.Join(p, "arboretum.toml"))
+	if os.IsNotExist(e) {
+		return cfg, nil
+	}
+	if e != nil {
+		return cfg, e
+	}
+	e = toml.Unmarshal(b, &cfg)
+	return cfg, e
+}
+
+type Options struct {
+	Repo, From, Profile, Agent, Confirm string
+	GitOnly, NoStart, JSON, All, Apply  bool
+	Duration                            time.Duration
+}
+
+func (a *Engine) selectTree(name string, o Options, create bool) (Entry, error) {
+	rows, e := a.entries()
+	if e != nil {
+		return Entry{}, e
+	}
+	cur, _ := git(".", "rev-parse", "--show-toplevel")
+	local := ""
+	for _, x := range rows {
+		if x.Path == cur {
+			local = x.Primary
+		}
+	}
+	var found []Entry
+	for _, x := range rows {
+		if o.Repo != "" && o.Repo != x.Project && o.Repo != x.Primary {
+			continue
+		}
+		if create && x.Kind != "Primary" {
+			continue
+		}
+		if !create && name != "" && x.Branch != name && x.Path != name {
+			continue
+		}
+		if o.Repo == "" && local == x.Primary && (create || name != "" || x.Path == cur) {
+			return x, nil
+		}
+		if name != "" || create || x.Kind == "Primary" {
+			found = append(found, x)
+		}
+	}
+	if len(found) != 1 {
+		return Entry{}, errors.New("missing or ambiguous checkout, specify --project and branch")
+	}
+	return found[0], nil
+}
+func (a *Engine) create(p Entry, name string, o Options) error {
+	unlock, e := a.lock("repo:" + p.Primary)
+	if e != nil {
+		return e
+	}
+	defer unlock()
+	cfg, e := project(p.Primary)
+	if e != nil {
+		return e
+	}
+	if _, e = git(p.Path, "check-ref-format", "--branch", name); e != nil || strings.HasPrefix(name, "-") || strings.HasPrefix(name, "@{") {
+		return errors.New("invalid branch")
+	}
+	rows, e := a.entries()
+	if e != nil {
+		return e
+	}
+	count := 0
+	for _, x := range rows {
+		if x.Primary == p.Path && x.Managed {
+			count++
+		}
+	}
+	if cfg.Git.Max > 0 && count >= cfg.Git.Max {
+		return errors.New("worktree limit reached")
+	}
+	path, e := filepath.Abs(filepath.Join(expand(a.cfg.Home), p.Project, strings.ReplaceAll(name, "/", "-")+"-"+digest(p.Path + name)[:10]))
+	if e != nil {
+		return e
+	}
+	if _, e = os.Lstat(path); !os.IsNotExist(e) {
+		return errors.New("destination exists")
+	}
+	args := []string{"worktree", "add"}
+	if _, e = git(p.Path, "show-ref", "--verify", "refs/heads/"+name); e == nil {
+		args = append(args, path, name)
+	} else if _, e = git(p.Path, "show-ref", "--verify", "refs/remotes/origin/"+name); e == nil {
+		args = append(args, "--track", "-b", name, path, "origin/"+name)
+	} else {
+		base := o.From
+		if base == "" {
+			base = cfg.Git.Base
+		}
+		if base == "" {
+			base = "HEAD"
+		}
+		sha, err := git(p.Path, "rev-parse", "--verify", "--end-of-options", base+"^{commit}")
+		if err != nil {
+			return err
+		}
+		args = append(args, "--no-track", "-b", name, path, sha)
+	}
+	if _, e = git(p.Path, args...); e != nil {
+		return e
+	}
+	dir, e := git(path, "rev-parse", "--absolute-git-dir")
+	if e != nil {
+		return e
+	}
+	id := digest(p.Path + "\n" + dir + "\n" + name)[:16]
+	if e = os.WriteFile(filepath.Join(dir, "arboretum-id"), []byte(id), 0600); e != nil {
+		return e
+	}
+	_, e = a.db.Exec("INSERT OR REPLACE INTO trees(path,identity,created) VALUES(?,?,?)", path, id, time.Now().Unix())
+	if e != nil {
+		return e
+	}
+	fmt.Println(path)
+	if o.GitOnly || len(cfg.Profiles) == 0 {
+		return nil
+	}
+	x, e := a.selectTree(path, o, false)
+	if e != nil {
+		return e
+	}
+	op := "up"
+	if o.NoStart {
+		op = "bootstrap"
+	}
+	return a.action(x, op, o)
+}
+func (a *Engine) action(x Entry, op string, o Options) error {
+	if !x.Managed {
+		return errors.New("only managed linked checkouts are eligible")
+	}
+	release, e := a.lock(x.Path)
+	if e != nil {
+		return e
+	}
+	defer release()
+	fresh, e := a.selectTree(x.Path, Options{}, false)
+	if e != nil {
+		return e
+	}
+	if !fresh.Managed || fresh.ID != x.ID || fresh.Head != x.Head {
+		return errors.New("checkout changed")
+	}
+	x = fresh
+	if op == "release" {
+		_, e = a.db.Exec("UPDATE trees SET agent='',until=0 WHERE path=?", x.Path)
+		return e
+	}
+	if x.Agent != "" && x.Agent != o.Agent && op != "destroy" {
+		return fmt.Errorf("reserved by %s", x.Agent)
+	}
+	if op == "reserve" {
+		if o.Agent == "" || o.Duration <= 0 || o.Duration > 20*time.Minute {
+			return errors.New("provide --agent and a duration up to 20m")
+		}
+		_, e = a.db.Exec("UPDATE trees SET agent=?,until=? WHERE path=?", o.Agent, time.Now().Add(o.Duration).Unix(), x.Path)
+		return e
+	}
+	return a.recipe(x, op, o)
+}
+func register(root *cobra.Command) {
+	for _, op := range strings.Fields("status check advise doctor create reserve release trust bootstrap up down open remove prune dashboard") {
+		o := Options{}
+		cmd := &cobra.Command{Use: op + " [branch]", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+			a, e := connect()
+			if e != nil {
+				return e
+			}
+			defer a.db.Close()
+			name := ""
+			if len(args) > 0 {
+				name = args[0]
+			}
+			if op == "dashboard" {
+				return a.dashboard(name)
+			}
+			if op == "doctor" {
+				_, e = git(".", "--version")
+				if e == nil {
+					fmt.Println("Git and SQLite ready")
+				}
+				return e
+			}
+			if op == "check" || op == "status" || op == "advise" || op == "prune" || op == "down" && o.All {
+				rows, e := a.entries()
+				if e != nil {
+					return e
+				}
+				var failures []error
+				for i := range rows {
+					x := &rows[i]
+					if o.Repo != "" && x.Project != o.Repo || name != "" && x.Branch != name && x.Path != name {
+						continue
+					}
+					if op == "down" {
+						if x.Managed {
+							failures = append(failures, a.action(*x, op, o))
+						}
+						continue
+					}
+					if op == "advise" {
+						if x.Kind == "Primary" {
+							fmt.Println(x.Project, map[bool]string{true: "BUSY", false: "FREE"}[x.Dirty || time.Now().Unix()-x.Activity < 30])
+						}
+						continue
+					}
+					if op != "check" {
+						a.inspect(x)
+					}
+					if op == "prune" && o.Apply && x.Reason == "eligible" {
+						failures = append(failures, a.action(*x, op, o))
+					}
+					if o.JSON {
+						continue
+					}
+					fmt.Printf("%s %s %s %s %s %s %s\n", x.Project, x.Branch, x.State, x.Agent, x.URL, x.Forge, x.Reason)
+				}
+				if o.JSON {
+					return errors.Join(json.NewEncoder(os.Stdout).Encode(rows), errors.Join(failures...))
+				}
+				return errors.Join(failures...)
+			}
+			x, e := a.selectTree(name, o, op == "create")
+			if e != nil {
+				return e
+			}
+			if op == "create" {
+				return a.create(x, name, o)
+			}
+			return a.action(x, op, o)
+		}}
+		f := cmd.Flags()
+		f.StringVar(&o.Repo, "project", "", "Repository name or path")
+		f.StringVar(&o.Agent, "agent", "", "Reservation owner")
+		switch op {
+		case "trust":
+			f.StringVar(&o.Confirm, "approve", "", "Reviewed recipe digest")
+		case "reserve":
+			f.DurationVar(&o.Duration, "duration", 20*time.Minute, "Lease duration")
+		case "create":
+			f.StringVar(&o.From, "from", "", "Base revision")
+			f.BoolVar(&o.NoStart, "no-start", false, "Prepare only")
+			f.BoolVar(&o.GitOnly, "git-only", false, "Skip recipes")
+		case "prune":
+			f.BoolVar(&o.Apply, "apply", false, "Remove eligible checkouts")
+		case "remove":
+			f.StringVar(&o.Confirm, "confirm", "", "Repeat branch name")
+		case "down":
+			f.BoolVar(&o.All, "all", false, "All managed checkouts")
+		}
+		f.StringVar(&o.Profile, "profile", "", "Environment profile")
+		f.BoolVar(&o.JSON, "json", false, "JSON inventory")
+		root.AddCommand(cmd)
+	}
+}

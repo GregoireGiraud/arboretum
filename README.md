@@ -2,9 +2,24 @@
 
 Manage Git worktrees across local projects from Linux or WSL2. The CLI works independently of the optional HTTPS dashboard. Git alone is enough for basic inventory and checkout management.
 
-## Build and install
+## Installer Arboretum
 
-Install Git 2.36 or later, GNU Make and Go 1.27.5 or later inside Linux or WSL2. On Ubuntu 22.04, take Git from `ppa:git-core/ppa`. Until the first release, build `main` in a fresh directory.
+Sous Linux ou WSL2, installez Git 2.36 ou ultérieur et GitHub CLI. Sous Ubuntu 22.04, utilisez `ppa:git-core/ppa`. Dans un dossier vide, remplacez `amd64` par `arm64` si nécessaire.
+
+```sh
+gh release download -R GregoireGiraud/arboretum -p 'arboretum-*-linux-amd64.tar.gz' -p SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS && tar -xzf arboretum-*-linux-amd64.tar.gz arb && install -Dm755 arb ~/.local/bin/arb
+```
+
+Pour vérifier également la provenance avant extraction, exécutez `gh attestation verify arboretum-*.tar.gz -R GregoireGiraud/arboretum` entre les deux commandes.
+
+Ajoutez `export PATH="$HOME/.local/bin:$PATH"` au profil du shell et redémarrez votre éditeur. Vérifiez avec `arb --version` et `arb doctor`. Pour mettre à jour, lancez `arb dashboard stop`, répétez l’installation dans un nouveau dossier vide et relancez `arb dashboard`. Conservez la base SQLite et les archives.
+
+À l’ouverture du tableau de bord, les worktrees gérés en état `running` sont cochés. L’actualisation efface la sélection.
+
+### Compiler depuis les sources
+
+Avec GNU Make et Go 1.27.5 ou ultérieur, compilez la branche `main`.
 
 ```sh
 git clone https://github.com/GregoireGiraud/arboretum.git
@@ -17,18 +32,6 @@ arb --version
 arb doctor
 arb list
 ```
-
-Persist the export in your shell profile and restart your editor or agent in that environment. To update, stop any running dashboard with `arb dashboard stop`, run `git pull --ff-only` in the source checkout, rebuild and repeat the install command. Reopen with `arb dashboard`.
-
-For a published release download the Linux archive matching your machine (amd64 or arm64) and SHA256SUMS from the same GitHub release. In an empty directory containing those files run
-
-```sh
-sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf arboretum-v0.1.0-linux-amd64.tar.gz
-install -Dm755 arb "$HOME/.local/bin/arb"
-```
-
-Stop a running dashboard before updating. Keep the local SQLite database and archives across upgrades.
 
 ## Discover projects
 

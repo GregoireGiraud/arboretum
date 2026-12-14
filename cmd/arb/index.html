@@ -42,6 +42,7 @@ dialog label{display:block;margin-top:14px}dialog input[type=text],dialog select
 <script>
 const $=id=>document.getElementById(id)
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+let initialLoad=true
 let items=[],selected=new Set(),sort='branch',reverse=false
 const age=t=>!t?'—':new Intl.DateTimeFormat(undefined,{dateStyle:'medium'}).format(t*1000)
 function ago(t,now=Math.floor(Date.now()/1000)){
@@ -91,6 +92,10 @@ async function reload(){
 
  try{
  items=await api({Op:'list'});selected.clear()
+ if(initialLoad){
+  selected=new Set(items.filter(x=>x.Managed&&x.State==='running'))
+  initialLoad=false
+ }
  let projects=[...new Set(items.map(x=>x.project))]
  const profiles=[...new Set(items.flatMap(x=>Object.keys(x.Profiles||{})))]
  const pf=$('profile'),last=pf.value;pf.replaceChildren(new Option('All profiles',''),...profiles.map(v=>new Option(v,v)));if(profiles.includes(last))pf.value=last

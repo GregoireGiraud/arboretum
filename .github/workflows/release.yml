@@ -4,16 +4,25 @@ on:
     tags: ['v0.*']
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - run: go test -race ./...
       - run: bash scripts/package.sh "$GITHUB_REF_NAME"
+      - name: Check packaged version
+        run: |
+          tar -xzf "bin/dist/arboretum-$GITHUB_REF_NAME-linux-amd64.tar.gz" -C "$RUNNER_TEMP" arb
+          test "$("$RUNNER_TEMP/arb" --version)" = "arb version $GITHUB_REF_NAME"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: bin/dist/*.tar.gz
       - run: gh release create "$GITHUB_REF_NAME" bin/dist/*.tar.gz bin/dist/SHA256SUMS --verify-tag --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

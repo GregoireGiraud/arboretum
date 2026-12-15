@@ -2,6 +2,8 @@
 
 Manage Git worktrees across local projects from Linux or WSL2. The CLI works independently of the optional HTTPS dashboard. Git alone is enough for basic inventory and checkout management.
 
+> La [conception de la 0.3.0](docs/README.md) détaille les changements prévus. Les commandes ci-dessous décrivent la version 0.2.0.
+
 ## Installer Arboretum
 
 Sous Linux ou WSL2, installez Git 2.36 ou ultérieur et GitHub CLI. Sous Ubuntu 22.04, utilisez `ppa:git-core/ppa`. Dans un dossier vide, remplacez `amd64` par `arm64` si nécessaire.

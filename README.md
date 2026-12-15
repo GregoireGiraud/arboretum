@@ -1,8 +1,8 @@
 # Arboretum
 
-Manage Git worktrees across local projects from Linux or WSL2. The CLI works independently of the optional HTTPS dashboard. Git alone is enough for basic inventory and checkout management.
+Gérez les worktrees de vos projets Git sous Linux ou WSL2. La CLI fonctionne sans serveur et sans configuration du dépôt. Le tableau de bord HTTPS et le plugin pour agents sont facultatifs.
 
-> La [conception de la 0.3.0](docs/README.md) détaille les changements prévus. Les commandes ci-dessous décrivent la version 0.2.0.
+Ce guide concerne la 0.3.0. Si vous utilisez déjà Arboretum, commencez par la [migration](#migrer-depuis-la-020). Vérifiez la version de la dernière archive publiée avant de suivre les exemples. Si elle est antérieure, compilez cette révision.
 
 ## Installer Arboretum
 
@@ -16,8 +16,6 @@ sha256sum --check --ignore-missing SHA256SUMS && tar -xzf arboretum-*-linux-amd6
 Pour vérifier également la provenance avant extraction, exécutez `gh attestation verify arboretum-*.tar.gz -R GregoireGiraud/arboretum` entre les deux commandes.
 
 Ajoutez `export PATH="$HOME/.local/bin:$PATH"` au profil du shell et redémarrez votre éditeur. Vérifiez avec `arb --version` et `arb doctor`. Pour mettre à jour, lancez `arb dashboard stop`, répétez l’installation dans un nouveau dossier vide et relancez `arb dashboard`. Conservez la base SQLite et les archives.
-
-La CLI et le tableau de bord trient les projets par nombre total de worktrees décroissant, puis par nom. À l’ouverture, le tableau de bord affiche les worktrees en cours d’exécution (Running) ou tous les worktrees (All) si aucun ne tourne. Les worktrees gérés en état `running` sont cochés. L’actualisation efface la sélection.
 
 ### Compiler depuis les sources
 
@@ -35,12 +33,45 @@ arb doctor
 arb list
 ```
 
-## Discover projects
+## Commencer dans un dépôt Git
+
+```sh
+arb list
+arb check --json
+arb advise
+arb create feature/search
+arb reserve feature/search --agent session-1
+arb status feature/search --json
+arb release feature/search --agent session-1
+```
+
+La Primary est la worktree d’origine, indépendamment de la branche. Les Linked peuvent provenir de Git, d’un IDE ou d’Arboretum. Aucune adoption préalable. Utilisez le chemin complet en cas de branche ambiguë ou de HEAD détaché. Pour choisir un autre projet, ajoutez `--project` avec le chemin de sa Primary.
+
+La création réutilise la branche locale ou la référence `origin` déjà connue. Sinon, elle crée la branche depuis `--from`, la base configurée ou `HEAD`, dans cet ordre. Actualisez vos références distantes avec Git si nécessaire. Pour préparer ou démarrer immédiatement, ajoutez respectivement `--prepare` ou `--up`.
+
+Renouvelez la réservation en répétant la commande avec le même agent avant son expiration (20 minutes par défaut). Ajoutez `--agent session-1` aux opérations pendant la réservation. Une intervention humaine avec `arb release CHEMIN --force` libère la réservation sans arrêter les services ni retirer un verrou Git.
+
+![Inventaire Git isolé](docs/demo/inventory.png)
+
+## Préférences personnelles
+
+Le fichier `~/.config/arboretum/config.toml` suit `XDG_CONFIG_HOME`. Sans racine, la recherche commence dans le dépôt courant ou dans le dossier courant. Elle descend jusqu’à trois niveaux, s’arrête au premier dépôt et retrouve ses Linked via Git. Les dossiers techniques et les liens symboliques intermédiaires sont ignorés. Une racine explicite peut viser un lien ou un dépôt imbriqué.
 
 ```toml
-# ~/.config/arboretum/config.toml
 roots = ["~/www", "~/src"]
 worktree_home = "~/worktrees"
+
+[discovery]
+depth = 3
+exclude = ["~/www/archives"]
+
+[display]
+pinned = ["~/www/app"]
+sort = "name"
+
+[limits]
+worktrees = 3
+prepared = 3
 
 [reservation]
 duration = "20m"
@@ -49,32 +80,36 @@ duration = "20m"
 port = 8443
 ```
 
-WT_ROOTS (colon-separated) and WT_HOME override these settings. A root is a checkout or a directory of repositories. With no roots set, run inside a repository or at its parent. Git locates linked checkouts even outside the roots. Existing checkouts are visible but never adopted. Only Arboretum-created Linked checkouts can be managed. Primary means the original checkout, irrespective of branch.
+`WT_ROOTS` (séparateur `:`) et `WT_HOME` priment sur les réglages enregistrés. La CLI accepte les listes séparées par des virgules. Les projets épinglés précèdent les autres, triés par nom ou par nombre de worktrees (`count`). Les exclusions s’appliquent aussi aux agents.
 
 ```sh
-arb list --json
-arb check
-arb advise
-arb create feature/search --project cedar --from main --git-only
-arb status --json
-arb reserve feature/search --agent editor-1 --duration 15m
-arb release feature/search --agent editor-1
-arb remove feature/search --confirm feature/search
+arb config show
+arb config show --overrides
+arb config set display.sort count
+arb config set limits.worktrees 5 --project app
+arb config unset limits.worktrees --project app
+arb pin app
+arb unpin app
+arb exclude ~/www/archives
+arb include ~/www/archives
 ```
 
-Use a full checkout path when branches are ambiguous. A reservation lasts at most twenty minutes. Repeat reserve with the same agent to renew. Pass --agent on operations during the lease. Only the matching --agent may release an active reservation. A human can use arb release BRANCH --force or confirm the override in the dashboard. Releasing it does not kill processes or bypass operation locks. Agent names are cooperative identifiers. Activity is estimated from Git's HEAD reflog.
+Seules les limites se règlent aussi par projet. Chacune autorise trois emplacements supplémentaires par défaut, hors Primary. Une Linked externe compte. Arrêter un environnement préparé conserve son emplacement. Si une création externe dépasse la limite, les worktrees existantes restent accessibles.
 
-## Enable environment profiles
+## Environnements
 
-Add arboretum.toml to the primary project. No global limit applies. Three simultaneous managed checkouts are a reasonable starting point for a Docker project.
+Placez `arboretum.toml` à la racine de la Primary uniquement si le projet fournit des réglages techniques. Pour préparer une fois sans service persistant, une clé racine `bootstrap = ["make", "arb-bootstrap"]` suffit. Une commande `clean` peut aussi être déclarée à la racine.
 
 ```toml
 [git]
 base = "origin/main"
-max_worktrees = 3
+
+[primary]
+up = ["make", "up"]
+down = ["make", "down"]
 
 [web]
-primary_url = "https://cedar.local"
+primary_url = "https://app.local"
 
 [environment]
 default_profile = "qa"
@@ -88,88 +123,75 @@ depends_on = ["qa"]
 paths = [".verify/evidence"]
 ```
 
-Run `arb trust` from the primary checkout to review the project fingerprint. Once approved, equivalent linked recipes inherit this approval. A checkout with different recipes requires separate approval. By default creation prepares and starts the configured default profile. Use --no-start for preparation only or --git-only for a checkout without recipes. If approval or setup fails, keep the checkout and retry with up.
+Les commandes facultatives `primary.up`, `primary.down` et `primary.status` concernent le dossier d’origine. Pour les Linked, les profils invoquent par défaut `make arb-bootstrap`, `make arb-up`, `make arb-down`, `make arb-status` et `make arb-clean`. Remplacez `up`, `down` et `status` dans chaque profil par des tableaux d’arguments si besoin. L’exécution a lieu dans la Primary, sans interprétation des arguments par un shell.
 
-```sh
-arb create review --git-only
-arb trust review
-# Review the primary and linked execution files before repeating the
-# trust command with --approve and the displayed fingerprint.
-arb up review --profile web
-arb open review
-arb down review --profile web
-arb down review
-```
-
-Make runs in the Primary. Provide arb-bootstrap and arb-clean for the environment and arb-up, arb-down and arb-status for each profile. Supply explicit argument arrays for up, down and status in a profile to replace Make. No shell interpolation is provided. Recipes receive ARB_PRIMARY, ARB_PATH, ARB_ID, ARB_HOST, ARB_PROJECT, ARB_BRANCH and ARB_PROFILE. Make recipes must verify the target and isolate all resources. Make startup and shutdown idempotent. Return only JSON from status, for example
+Vérifiez la cible avant toute mutation. Les variables transmises sont `ARB_PRIMARY`, `ARB_PATH`, `ARB_ID`, `ARB_HOST`, `ARB_PROJECT`, `ARB_BRANCH` et `ARB_PROFILE`. Isolez les services, données et volumes. Rendez les commandes répétables. Une sonde renvoie uniquement un objet JSON tel que :
 
 ```json
-{"state":"running","url":"https://review.cedar.localhost:32781/","memory_bytes":100000000}
+{"state":"running","url":"https://demo.app.localhost","memory_bytes":12582912}
 ```
 
-Report stopped when inactive. Missing probes yield unknown. Docker statistics use the dev.arboretum.id label or the Compose working directory. Projects own TLS and readiness checks for their previews. A preview URL is HTTPS on a `.localhost` host. Plain `http://localhost:PORT/` or `http://127.0.0.1:PORT/` is also accepted, for applications whose OAuth provider only allows loopback redirects on any port over HTTP (RFC 8252, section 7.3).
+Signalez `stopped` après arrêt. Une sonde indisponible donne `unknown`. La preview accepte HTTPS sur un sous-domaine de `.localhost` et HTTP sur `localhost` ou `127.0.0.1` avec port explicite pour les redirections OAuth. Le projet gère TLS et la disponibilité.
 
-Only approve projects and branches you trust. Recipes run as your user, including status probes. Approval checks known configuration files, Makefiles, .mk and shell scripts, Compose files, Dockerfiles, and .make/, scripts/ and docker/ folders at any depth of both checkouts, tracked or ignored. vendor/ and node_modules/ are skipped. Review a newly generated override after bootstrap and approve its fingerprint before retrying up. Runtime caches and evidence outside these paths do not require approval. This check cannot cover arbitrary code loaded transitively. Arboretum does not sandbox project code.
+**L’autorisation donne aux recettes actuelles et futures de toutes les branches les droits de votre utilisateur**, y compris aux sondes appelées lors d’une consultation. Examinez les contributions externes. Sans accord, aucune recette ne s’exécute. Révoquez l’accord avant de travailler sur du code non fiable.
 
-## Dashboard and WSL2
+```sh
+arb trust --approve
+arb up feature/search --profile web
+arb open feature/search
+arb down feature/search
+arb trust --revoke
+```
 
-Run in the Linux distribution. Install mkcert, libnss3-tools, and wslu for wslview. Use xdg-open on desktop Linux. Keep your projects in the Linux filesystem.
+## Tableau de bord et WSL2
 
-1. Run mkcert -install in Linux. Locate the certificate with mkcert -CAROOT.
-2. Copy only rootCA.pem to Windows as arboretum-root.cer. Never share rootCA-key.pem. Verify the certificate fingerprint on both sides.
-3. In Windows PowerShell, import your own CA for the current user with the command below. Note its thumbprint for removal. Trusting this CA allows it to issue certificates for any hostname.
-4. Restart the browser and run arb dashboard in WSL. The first launch issues a leaf certificate for worktrees.localhost. Normal WSL localhost forwarding must be enabled.
+Installez `mkcert`, `libnss3-tools` et `wslu` pour `wslview` sous WSL2, ou `xdg-open` sur Linux. Gardez les projets dans le système de fichiers Linux.
+
+1. Lancez `mkcert -install` dans Linux et localisez le certificat avec `mkcert -CAROOT`.
+2. Sous WSL2, copiez uniquement `rootCA.pem` vers Windows sous le nom `arboretum-root.cer`. Ne partagez jamais `rootCA-key.pem`. Comparez les empreintes des certificats.
+3. Importez uniquement votre propre autorité dans PowerShell et notez son empreinte pour une suppression ultérieure. Elle peut émettre des certificats pour tout domaine.
 
 ```powershell
 Import-Certificate -FilePath .\arboretum-root.cer -CertStoreLocation Cert:\CurrentUser\Root
 ```
 
-The dashboard listens on IPv4 loopback. A one-use sign-in link expires after one minute. Use arb dashboard again for another browser. Do not share links. Refresh manually to rediscover state. Closing a tab leaves accepted operations running. Use arb dashboard status and arb dashboard stop. Stopping waits for running requests and invalidates browser sessions without stopping project servers.
+Redémarrez le navigateur. Lancez `arb dashboard` avec la redirection localhost de WSL activée. Le lien de connexion à usage unique expire après une minute. Ne le partagez pas. Relancez la commande pour une nouvelle session. Consultez `arb dashboard status` et `arb dashboard stop`. L’arrêt invalide les sessions sans arrêter les projets.
 
-If the page fails to load, check the configured port and dashboard.log in the data directory. Test TLS independently of name resolution with
+Dans le bandeau, recherchez une branche ou un chemin. Dépliez une ligne pour voir Git, l’environnement et la réservation. Le menu ⋯ donne accès aux actions. Dans Settings, consultez la provenance des valeurs et réinitialisez les préférences personnelles. Redémarrez le serveur après un changement de port.
+
+![Détail d’une worktree liée](docs/demo/dashboard.png)
+
+En cas d’erreur, vérifiez `dashboard.log` dans le dossier de données et le port choisi. Sans session, le test suivant doit renvoyer HTTP 403.
 
 ```sh
 curl --resolve worktrees.localhost:8443:127.0.0.1 --cacert "$(mkcert -CAROOT)/rootCA.pem" https://worktrees.localhost:8443/
 ```
 
-A 403 is expected without a session. For renewal stop the server, move dashboard.crt and dashboard.key out of the data directory and start again. To uninstall, stop the server, remove the binary and remove the matching Windows certificate by thumbprint only if no other projects depend on it. Run mkcert -uninstall in Linux only if the CA is no longer needed.
+Pour renouveler le certificat, arrêtez le serveur, déplacez `dashboard.crt` et `dashboard.key` hors du dossier de données puis relancez-le. À la désinstallation, retirez le certificat Windows par empreinte et utilisez `mkcert -uninstall` uniquement si aucun autre usage ne dépend de cette autorité.
 
-## Cleanup
+## Retrait et nettoyage
 
-Review arb prune before using arb prune BRANCH --apply or arb prune --all --apply. Install and authenticate gh or glab for the corresponding forge. Unavailable reviews remain unverified. A clean checkout at the exact source SHA of a merged **or closed, unmerged** review can be eligible. Pruning deletes the local branch, checkout and managed resources. It never deletes a remote branch. The dashboard offers individual and bulk confirmation. Select one managed row or open its details and choose **Delete worktree** to remove it even without an eligible review. Confirm that sessions are stopped and type the exact branch name. Prune lists blocked checkouts and only removes eligible ones. Stop external sessions yourself before confirming.
+| Intention | Commande |
+|---|---|
+| Examiner les revues et les blocages | `arb cleanup` |
+| Appliquer aux candidates vérifiées | `arb cleanup --all --apply` |
+| Retirer une Linked propre en gardant la branche | `arb remove sujet --confirm sujet` |
+| Accepter la perte des changements locaux | `arb destroy sujet --confirm sujet` |
+| Lister les références Git obsolètes puis les retirer | `arb prune` puis `arb prune --apply` |
 
-arb remove BRANCH --confirm BRANCH keeps the local branch. Evidence directories are archived before removal under the data directory, normally ~/.local/share/arboretum/archives. Keep other valuable files elsewhere. Ignored files and application volumes may be lost.
+Installez et authentifiez `gh` ou `glab` pour les revues. Le nettoyage collectif nécessite une revue fusionnée au même commit, sans changement local, commit non publié, réservation ou verrou. Il retire aussi la branche locale. Une revue ouverte ou fermée sans fusion exige un examen individuel.
 
-## Development
+Avant un retrait individuel, vérifiez les sessions, l’état distant, les fichiers ignorés et les volumes. Les recettes de nettoyage peuvent supprimer les ressources associées. Appelez la commande sans confirmation pour examiner les risques. Pour un HEAD détaché, confirmez le chemin. Seul `--delete-branch` demande aussi la suppression de la branche locale lors de `destroy`. La branche distante est préservée. Les preuves sont archivées par défaut sous `~/.local/share/arboretum/archives`.
 
-Run make test, go vet ./... and go test -race ./... before submitting changes. Build Linux archives using bash scripts/package.sh. See [visual verification](.agents/skills/verify-arboretum/SKILL.md) for the isolated CLI recording. Node and Playwright are development tools only.
+## Migrer depuis la 0.2.0
 
-MIT. The demo kit comes from [AI Tooling](https://gitlab.com/GregoireGiraud/ai-tooling) verification 0.1.0.
+1. Arrêtez le dashboard et les opérations en cours. Conservez l’ancien binaire. Sauvegardez les dossiers `arboretum` de `XDG_CONFIG_HOME` et `XDG_DATA_HOME` (par défaut `~/.config` et `~/.local/share`), y compris SQLite et les archives. Sauvegardez séparément les données des applications.
+2. Installez la CLI 0.3.0. Vérifiez `arb list` et lancez `arb config migrate` avant de retirer les anciennes clés `git.max_worktrees` des dépôts. Cette commande reprend les limites positives des projets visibles en l’absence de préférence personnelle. Contrôlez `arb config show --project CHEMIN --overrides`.
+3. Révisez les scripts utilisant `prune`, désormais réservé aux références Git, et `create`, désormais sans démarrage implicite. Remplacez `--no-start` par `--prepare`. Les anciennes empreintes ne donnent aucune autorisation durable. Examinez chaque projet avant de l’autoriser.
+4. Vérifiez les worktrees, réservations, profils et archives avant toute suppression. Pour revenir en arrière, arrêtez le serveur, conservez une copie des nouvelles données puis restaurez les dossiers sauvegardés, la configuration des dépôts et le binaire 0.2.0. Réconciliez les changements Git intervenus entre-temps. Restaurer SQLite ne restaure aucun fichier supprimé.
 
-## Recorded examples
+## Agents et développement
 
-[Watch the CLI and dashboard recordings in PR #1](https://github.com/GregoireGiraud/arboretum/pull/1)
+Consultez le [plugin](plugins/arboretum/README.md), les [décisions](docs/README.md) et les [parcours de vérification](.agents/skills/verify-arboretum/SKILL.md). Avant une contribution, lancez `make test`, `go vet ./...`, `go test -race ./...` et `make build`. Produisez les archives Linux avec `bash scripts/package.sh`.
 
-![Linked checkout details](docs/demo/dashboard.png)
-
-## Agent plugin
-
-Choose your client. If the AI Tooling marketplace is already registered, skip the first command in its pair. The catalog must include Arboretum ([AI Tooling !56](https://gitlab.com/GregoireGiraud/ai-tooling/-/merge_requests/56)).
-
-```sh
-# Codex
-codex plugin marketplace add https://gitlab.com/GregoireGiraud/ai-tooling.git
-codex plugin add arboretum@ai-tooling
-
-# Claude Code
-claude plugin marketplace add https://gitlab.com/GregoireGiraud/ai-tooling.git
-claude plugin install arboretum@ai-tooling
-
-# Copilot
-copilot plugin marketplace add https://gitlab.com/GregoireGiraud/ai-tooling.git
-copilot plugin install arboretum@ai-tooling
-```
-
-Start a new session in a repository with `arboretum.toml`. The hook reports the CLI version and checkout availability. If it reports a missing binary, check `command -v arb` inside the agent environment. Use the arboretum-setup skill to onboard a project.
-
-The optional [Arboretum plugin](plugins/arboretum/README.md) provides project setup and worktree guidance. Install the CLI independently.
+Licence MIT. Le kit de démonstration vient du plugin de vérification 0.1.0 d’[AI Tooling](https://gitlab.com/GregoireGiraud/ai-tooling).

@@ -1,6 +1,6 @@
 # Documentation d’Arboretum
 
-Le [guide principal](../README.md) décrit la version disponible. Le [glossaire](../GLOSSARY.md) et la [conception](conception.md) présentent la cible 0.3.0 suivie dans [l’issue #12](https://github.com/GregoireGiraud/arboretum/issues/12). La fusion de ces documents ne livre aucune commande.
+Le [guide principal](../README.md), le [glossaire](../GLOSSARY.md) et la [conception](conception.md) décrivent la version 0.3.0 suivie dans [l’issue #12](https://github.com/GregoireGiraud/arboretum/issues/12).
 
 ## Ruptures à anticiper
 
@@ -12,7 +12,7 @@ Le [guide principal](../README.md) décrit la version disponible. Le [glossaire]
 | Limites | Worktrees gérées, limite du dépôt | Préférences personnelles, trois Linked et trois environnements préparés en plus de la Primary par défaut |
 | Confiance | Empreintes des fichiers | Autorisation durable révocable par projet |
 
-Avant de migrer, vérifier les scripts qui appellent `prune` ou attendent un environnement actif après `create`. La livraison fonctionnelle devra documenter et tester la migration des données existantes ainsi que le retour arrière.
+Avant de migrer, vérifier les scripts qui appellent `prune` ou attendent un environnement actif après `create`. Consulter la [procédure de migration et de retour arrière](../README.md#migrer-depuis-la-020).
 
 ## Décisions de conception
 

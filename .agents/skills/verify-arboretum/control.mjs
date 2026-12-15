@@ -49,9 +49,9 @@ if(action==='demo'){
  const viewport={width:1200,height:420}
  const ctx=await browser.newContext({viewport,recordVideo:{dir,size:viewport}})
  const page=await ctx.newPage()
- await page.setContent('<style>body{background:#09261e;color:#effaf6;margin:48px;font:18px monospace}b{color:#8ce4b5}pre{line-height:2}small{color:#a7d6bf}</style><b>ARBORETUM / VERIFY</b>　 01　 Discover Git worktrees<pre>$ arb list</pre><small></small>')
+ await page.setContent('<style>body{background:#09261e;color:#effaf6;margin:48px;font:18px monospace}b{color:#8ce4b5}pre{line-height:2}small{color:#a7d6bf}</style><b>ARBORETUM / VERIFY</b>　 01　 Découvrir les worktrees Git<pre>$ arb list</pre><small></small>')
  await page.waitForTimeout(800)
- await page.evaluate(out=>{document.querySelector('pre').textContent+=String.fromCharCode(10)+out;document.querySelector('small').textContent='↳ One repository · two checkouts · branch names do not determine their roles'},output.replaceAll(home,'~'))
+ await page.evaluate(out=>{document.querySelector('pre').textContent+=String.fromCharCode(10)+out;document.querySelector('small').textContent='↳ Un dépôt · deux worktrees · rôle indépendant de la branche'},output.replaceAll(home,'~'))
  await page.screenshot({path:dir+'/inventory.png'})
  await page.waitForTimeout(2200)
  const video=page.video()
@@ -59,7 +59,7 @@ if(action==='demo'){
  await video.saveAs(dir+'/inventory.webm')
  await video.delete()
  await extractFrame(browser,dir+'/inventory.webm',0,dir+'/first.png',viewport)
- writeFileSync(dir+'/proof.md','# Inventory\n\nReal CLI transcript rendered in Chromium. Isolated Git fixtures. Primary and Linked branches matched the JSON inventory. Git worktree metadata was unchanged.\n\n![Result](inventory.png)\n\n[Recording](inventory.webm)\n')
+ writeFileSync(dir+'/proof.md','# Inventaire\n\nSortie réelle de la CLI affichée dans Chromium sur un dépôt isolé. Les branches Primary et Linked correspondent à l’inventaire JSON. Les métadonnées Git sont inchangées.\n\n![Résultat](inventory.png)\n\n[Enregistrement](inventory.webm)\n')
  }finally{await browser.close()}
 }
 console.log(JSON.stringify({action,ok:true}))

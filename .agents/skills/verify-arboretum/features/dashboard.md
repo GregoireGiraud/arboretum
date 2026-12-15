@@ -1,1 +1,1 @@
-Use make verify-dashboard for the isolated HTTPS filtering and detail journey.
+Lancer `make verify-dashboard`. Vérifier HTTPS, le badge VERIFY et le rejet du lien réutilisé. Examiner le filtre Linked, le détail intégré, les préférences, le glossaire, les actions, la libération, les blocages du nettoyage et la suppression avec archivage.

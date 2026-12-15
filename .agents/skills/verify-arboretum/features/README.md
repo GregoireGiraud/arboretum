@@ -1,2 +1,2 @@
-[Inventory](inventory.md)
-[Dashboard](dashboard.md)
+- [Inventaire](inventory.md)
+- [Tableau de bord](dashboard.md)

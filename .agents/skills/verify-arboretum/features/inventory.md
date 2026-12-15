@@ -1,1 +1,1 @@
-Run journeys/inventory.json via make verify-demo. Check Primary and Linked branches and unchanged Git metadata.
+Lancer `make verify-demo`. Comparer les rôles Primary et Linked à la sortie JSON et vérifier que les métadonnées Git restent inchangées. Examiner les captures et la vidéo.

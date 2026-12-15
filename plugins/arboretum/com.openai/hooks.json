@@ -7,7 +7,7 @@
             "type": "command",
             "command": "bash \"${PLUGIN_ROOT}/hooks/bash/arboretum.sh\" --codex",
             "timeout": 2,
-            "statusMessage": "Detecting Arboretum"
+            "statusMessage": "Détection d’Arboretum"
           }
         ]
       }

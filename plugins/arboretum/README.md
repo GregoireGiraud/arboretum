@@ -1,56 +1,23 @@
-# Arboretum plugin
+# Plugin Arboretum Worktrees
 
-**Version: 0.2.0** · MIT
+Le plugin 0.3.0 utilise la CLI `arb` installée séparément. Vérifier `arb doctor`, Git, Bash et Python 3 dans le contexte de l’agent. La version du plugin doit correspondre à celle de la CLI.
 
-Install the plugin from AI Tooling as `arboretum@ai-tooling`. Install the matching
-`arb` binary separately and run `arb doctor`. The session reminder requires
-Bash, Python 3 and Git. On adopted checkouts it calls `arb context` for local
-Git activity and read-only reservation data. A missing, failing or slow CLI
-falls back to a reminder within the two-second session budget. Historical
-Linked checkouts retain their existing Make hook.
+| Composant | Rôle |
+|---|---|
+| [worktrees](skills/worktrees/SKILL.md) | Choix, réservation, tests et fin de session |
+| [setup](skills/setup/SKILL.md) | Intégration de la préparation et des environnements |
+| SessionStart | Conseil local en lecture seule, y compris sans configuration du dépôt |
 
-| Component | Purpose |
-| --- | --- |
-| [arboretum](skills/arboretum/SKILL.md) | Choose and reserve a checkout, operate profiles and preserve evidence |
-| [arboretum-setup](skills/arboretum-setup/SKILL.md) | Configure a project and prove isolation |
-| SessionStart | Detect projects with arboretum.toml in the Primary |
+## Distribution
 
-## Install the CLI
-
-Install Git 2.36 or later, GNU Make and Go 1.27.5 or later inside Linux or WSL2. On Ubuntu 22.04, take Git from `ppa:git-core/ppa`. Until the first release, build `main` in a fresh directory.
+Le catalogue AI Tooling doit référencer le nom `arboretum-worktrees`, le dossier `plugins/arboretum` et la révision 0.3.0 dans les trois clients. Après cette mise à jour, installer selon le client.
 
 ```sh
-git clone https://github.com/GregoireGiraud/arboretum.git
-cd arboretum
-make build
-install -Dm755 bin/arb "$HOME/.local/bin/arb"
-export PATH="$HOME/.local/bin:$PATH"
-command -v arb
-arb --version
-arb doctor
-arb list
+codex plugin add arboretum-worktrees@ai-tooling
+claude plugin install arboretum-worktrees@ai-tooling
+copilot plugin install arboretum-worktrees@ai-tooling
 ```
 
-Persist the export in your shell profile and restart your editor or agent in that environment. To update, stop any running dashboard with `arb dashboard stop`, run `git pull --ff-only` in the source checkout, rebuild and repeat the install command. Reopen with `arb dashboard`.
+Désactiver l’ancienne installation pour éviter deux conseils de session. Conserver les outils propres aux dépôts en attente de migration. Tester une nouvelle session dans un dépôt, puis dans une Linked externe et dans un projet exclu. Le dernier doit rester silencieux.
 
-## Install the plugin
-
-Choose your client. If the AI Tooling marketplace is already registered, skip the first command in its pair. The catalog must include Arboretum ([AI Tooling !56](https://gitlab.com/GregoireGiraud/ai-tooling/-/merge_requests/56)).
-
-```sh
-# Codex
-codex plugin marketplace add https://gitlab.com/GregoireGiraud/ai-tooling.git
-codex plugin add arboretum@ai-tooling
-
-# Claude Code
-claude plugin marketplace add https://gitlab.com/GregoireGiraud/ai-tooling.git
-claude plugin install arboretum@ai-tooling
-
-# Copilot
-copilot plugin marketplace add https://gitlab.com/GregoireGiraud/ai-tooling.git
-copilot plugin install arboretum@ai-tooling
-```
-
-Start a new session in a repository with `arboretum.toml`. The hook reports the CLI version and checkout availability. If it reports a missing binary, check `command -v arb` inside the agent environment. Use the arboretum-setup skill to onboard a project.
-
-Existing Make-only projects can keep the legacy worktrees plugin until they migrate.
+Le hook appelle `arb context` et ne démarre aucun service. Un binaire manquant ou trop lent produit un conseil de repli. La détection des exclusions nécessite une CLI fonctionnelle.

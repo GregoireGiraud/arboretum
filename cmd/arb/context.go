@@ -28,7 +28,12 @@ func sessionContext() error {
 		data = expand("~/.local/share")
 	}
 	path := filepath.Join(data, "arboretum", "arboretum.db")
-	a := Engine{cfg: Config{Roots: []string{root}}, contextOnly: true}
+	cfg, err := config()
+	if err != nil {
+		return err
+	}
+	cfg.Roots = []string{root}
+	a := Engine{cfg: cfg, contextOnly: true}
 	if _, err := os.Stat(path); err == nil {
 		u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
 		a.db, err = sql.Open("sqlite", u.String())
@@ -44,7 +49,7 @@ func sessionContext() error {
 		return err
 	}
 	if len(rows) == 0 {
-		return errors.New("no local checkouts")
+		return nil
 	}
 	recommendation := "Use a separate Linked checkout."
 	if availability(rows[0]) == "FREE" {
@@ -59,9 +64,6 @@ func sessionContext() error {
 		line := fmt.Sprintf("%s %.60q %s", x.Kind, x.Branch, availability(x))
 		if x.Agent != "" {
 			line += fmt.Sprintf(" reserved by %.40q until %s", x.Agent, time.Unix(x.Until, 0).UTC().Format("15:04 UTC"))
-		}
-		if x.Kind == "Linked" && !x.Managed {
-			line += " (unmanaged)"
 		}
 		parts = append(parts, line)
 	}

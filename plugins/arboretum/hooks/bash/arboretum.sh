@@ -8,8 +8,7 @@ try:
     common, gitdir = subprocess.check_output(
         ["git","-C",cwd,"rev-parse","--path-format=absolute","--git-common-dir","--absolute-git-dir"],
         timeout=.35, text=True, stderr=subprocess.DEVNULL).splitlines()
-    enabled = (pathlib.Path(common).parent / "arboretum.toml").is_file() and (
-        common == gitdir or (pathlib.Path(gitdir) / "arboretum-id").is_file())
+    enabled = bool(common and gitdir)
 except (OSError,ValueError,TypeError,AttributeError,subprocess.SubprocessError):
     enabled = False
 result = {"continue":True}
@@ -28,10 +27,13 @@ if enabled:
             pass
         try:
             summary = subprocess.check_output([binary, "context"], cwd=cwd,
-                timeout=max(.01,deadline-time.monotonic()), text=True, stderr=subprocess.DEVNULL).strip() or summary
+                timeout=max(.01,deadline-time.monotonic()), text=True, stderr=subprocess.DEVNULL).strip()
+            if not summary:
+                print(json.dumps(result))
+                sys.exit(0)
         except (OSError,ValueError,subprocess.SubprocessError):
             pass
-    msg = "[arboretum] " + version + " Use the arboretum skill. " + summary
+    msg = "[arboretum] " + version + " Use arboretum-worktrees:worktrees. " + summary
     result = {"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":msg}}
     if "--codex" not in sys.argv:
         result["additionalContext"] = msg

@@ -54,8 +54,8 @@ func TestSessionHook(t *testing.T) {
 	}
 	_, err = git(dir, "init", "-b", "main", "primary")
 	must(err)
-	if run(primary, "") != "" {
-		t.Fatal("project not opted in")
+	if run(primary, "") == "" {
+		t.Fatal("missing context without project configuration")
 	}
 	must(os.WriteFile(primary+"/arboretum.toml", nil, 0600))
 	if !strings.Contains(run(primary, "--codex"), "missing from PATH") {
@@ -65,8 +65,8 @@ func TestSessionHook(t *testing.T) {
 	must(err)
 	_, err = git(primary, "worktree", "add", "-b", "review", linked)
 	must(err)
-	if run(linked, "") != "" {
-		t.Fatal("historical checkout must use the legacy hook")
+	if run(linked, "") == "" {
+		t.Fatal("no context for external checkout")
 	}
 	gitdir, err := git(linked, "rev-parse", "--absolute-git-dir")
 	must(err)
@@ -82,7 +82,7 @@ func TestSessionHook(t *testing.T) {
 	must(err)
 	t.Setenv("ARB_TEST_EXE", exe)
 	t.Setenv("GORACE", "atexit_sleep_ms=0")
-	must(os.WriteFile(dir+"/arb", []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then echo arb version test; exit; fi\n[ \"$1\" = context ] || exit 1\nexec \"$ARB_TEST_EXE\" -test.run=^TestContextProcess$\n"), 0700))
+	must(os.WriteFile(dir+"/arb", []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then echo arb version test; exit; fi\n[ \"$1\" = context ] || exit 1\nexec \"$ARB_TEST_EXE\" -test.run=^TestContextProcess$ | sed '/^PASS$/d'\n"), 0700))
 	for _, format := range []string{"", "--codex"} {
 		for _, path := range []string{primary, linked} {
 			msg := run(path, format)
@@ -114,6 +114,11 @@ func TestSessionHook(t *testing.T) {
 	current, err := a.selectTree("reserved", Options{}, false)
 	must(err)
 	must(a.action(current, "release", Options{ForceRelease: true}))
+	t.Setenv("XDG_CONFIG_HOME", dir+"/config")
+	must(a.toggle("exclude", primary))
+	if run(primary, "") != "" || run(linked, "") != "" {
+		t.Fatal("excluded repository leaked into hook")
+	}
 }
 
 func TestContextProcess(t *testing.T) {

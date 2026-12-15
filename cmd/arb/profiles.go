@@ -15,60 +15,6 @@ import (
 	"time"
 )
 
-func fingerprint(x Entry) (string, error) {
-	var parts []string
-	for _, dir := range []string{x.Primary, x.Path} {
-		paths, e := git(dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-		if e != nil {
-			return "", e
-		}
-		local, e := git(dir, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--",
-			":(glob)**/.make/**", ":(glob)**/*Makefile*", ":(glob)**/*.mk", ":(glob)**/*.sh", ":(glob)**/Dockerfile*",
-			":(glob)**/compose*.yaml", ":(glob)**/compose*.yml", ":(glob)**/docker-compose*.yaml", ":(glob)**/docker-compose*.yml",
-			":(exclude,glob)**/vendor/**", ":(exclude,glob)**/node_modules/**")
-		if e != nil {
-			return "", e
-		}
-		inputs := strings.Split(paths+"\x00"+local, "\x00")
-		sort.Strings(inputs)
-		for _, p := range inputs {
-			if p == "" {
-				continue
-			}
-			if !recipeFile(p) {
-				continue
-			}
-			if info, e := os.Stat(filepath.Join(dir, p)); e == nil && !info.Mode().IsRegular() {
-				continue
-			}
-			b, e := os.ReadFile(filepath.Join(dir, p))
-			if e != nil {
-				return "", e
-			}
-			parts = append(parts, p+"="+digest(string(b)))
-		}
-		parts = append(parts, "---")
-	}
-	return digest(strings.Join(parts, "\n")), nil
-}
-
-// recipeFile reports whether a path can change what recipes execute, at any depth of the checkout.
-func recipeFile(p string) bool {
-	dirs := strings.Split(filepath.ToSlash(filepath.Dir(p)), "/")
-	for _, d := range dirs {
-		if d == "vendor" || d == "node_modules" {
-			return false
-		}
-	}
-	for _, d := range dirs {
-		if d == ".make" || d == "scripts" || d == "docker" {
-			return true
-		}
-	}
-	base := strings.ToLower(filepath.Base(p))
-	return strings.Contains(base, "makefile") || strings.HasPrefix(base, "compose") || strings.HasPrefix(base, "docker-compose") || strings.HasPrefix(base, "dockerfile") || strings.HasSuffix(base, ".sh") || strings.HasSuffix(base, ".mk") || p == "arboretum.toml"
-}
-
 // previewURL accepts HTTPS on *.localhost, or plain HTTP on a loopback port: OAuth providers only
 // accept http://localhost with any port as a redirect URI (RFC 8252, section 7.3).
 func previewURL(raw string) bool {
@@ -86,31 +32,101 @@ func previewURL(raw string) bool {
 }
 
 func (a *Engine) trusted(x Entry) error {
-	var approved string
-	if e := a.db.QueryRow("SELECT trust FROM trees WHERE path=?", x.Path).Scan(&approved); e != nil {
+	var ok bool
+	if err := a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM permissions WHERE root=?)", x.Primary).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("recipes disabled: review %s and use arb trust --approve to allow current and future recipes on all branches", x.Primary)
+	}
+	return nil
+}
+func (a *Engine) authorize(x Entry, o Options) error {
+	if o.Approve == o.Revoke {
+		return errors.New("choose --approve for current and future recipes on all branches, including external contributions, or --revoke")
+	}
+	if o.Revoke {
+		_, e := a.db.Exec("DELETE FROM permissions WHERE root=?", x.Primary)
 		return e
 	}
-	hash, e := fingerprint(x)
-	if e != nil {
-		return e
+	if !x.Recipes {
+		return errors.New("no project recipes")
 	}
-	if approved != hash {
-		var primary string
-		if a.db.QueryRow("SELECT digest FROM approvals WHERE root=?", x.Primary).Scan(&primary) == nil && primary == hash {
-			return nil
+	_, e := a.db.Exec("INSERT OR IGNORE INTO permissions(root) VALUES(?)", x.Primary)
+	return e
+}
+func (a *Engine) describe(rows []Entry) error {
+	type summary struct {
+		c             Project
+		linked, ready int
+		trusted       bool
+		l             Limits
+	}
+	projects := map[string]*summary{}
+	for _, x := range rows {
+		if x.Kind == "Primary" {
+			c, e := project(x.Primary)
+			if e != nil {
+				return e
+			}
+			l, e := limits(x.Primary)
+			if e != nil {
+				return e
+			}
+			projects[x.Primary] = &summary{c: c, trusted: a.trusted(x) == nil, l: l}
+		} else if x.Prunable == "" {
+			g := projects[x.Primary]
+			g.linked++
+			if x.Prepared {
+				g.ready++
+			}
 		}
-		return fmt.Errorf("review recipes and run arb trust %s --approve %s", x.Path, hash)
+	}
+	for i := range rows {
+		x := &rows[i]
+		g := projects[x.Primary]
+		c := g.c
+		x.Limits = g.l
+		x.LinkedCount = g.linked
+		x.PreparedCount = g.ready
+		x.Trusted = g.trusted
+		x.Recipes = len(c.Profiles)+len(c.Bootstrap)+len(c.Clean)+len(c.Primary.Up)+len(c.Primary.Down)+len(c.Primary.Status) > 0
+		if x.Kind == "Primary" {
+			x.CanStart = len(c.Primary.Up) > 0
+			x.CanStop = len(c.Primary.Down) > 0
+			continue
+		}
+		if x.ID == "" || x.Prunable != "" {
+			continue
+		}
+		x.CanStart = len(c.Profiles) > 0
+		x.CanStop = x.CanStart
+		x.CanPrepare = x.CanStart || len(c.Bootstrap) > 0
+		for n := range c.Profiles {
+			x.ProfilesAvailable = append(x.ProfilesAvailable, n)
+		}
+		sort.Strings(x.ProfilesAvailable)
 	}
 	return nil
 }
 func (a *Engine) run(x Entry, c Project, op, name string) ([]byte, error) {
-	if e := a.trusted(x); e != nil {
-		return nil, e
-	}
 	profile := c.Profiles[name]
 	argv := map[string][]string{"up": profile.Up, "down": profile.Down, "status": profile.Status}[op]
+	if x.Kind == "Primary" {
+		argv = map[string][]string{"up": c.Primary.Up, "down": c.Primary.Down, "status": c.Primary.Status}[op]
+		if len(argv) == 0 {
+			return nil, errors.New("operation not configured on Primary")
+		}
+	} else if op == "bootstrap" {
+		argv = c.Bootstrap
+	} else if op == "clean" {
+		argv = c.Clean
+	}
 	if len(argv) == 0 {
 		argv = []string{"make", "--silent", "arb-" + op}
+	}
+	if e := a.trusted(x); e != nil {
+		return nil, e
 	}
 	timeout := 15 * time.Minute
 	if op == "status" {
@@ -120,7 +136,7 @@ func (a *Engine) run(x Entry, c Project, op, name string) ([]byte, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = x.Primary
-	cmd.Env = append(os.Environ(), "ARB_PROFILE="+name, "ARB_PROJECT="+x.Project, "ARB_BRANCH="+x.Branch, "ARB_PRIMARY="+x.Primary, "ARB_PATH="+x.Path, "ARB_ID="+x.ID, "ARB_HOST="+x.ID+"."+x.Project+".localhost")
+	cmd.Env = append(os.Environ(), "ARB_PROFILE="+name, "ARB_PROJECT="+filepath.Base(x.Primary), "ARB_BRANCH="+x.Branch, "ARB_PRIMARY="+x.Primary, "ARB_PATH="+x.Path, "ARB_ID="+x.ID, "ARB_HOST="+x.ID+"."+filepath.Base(x.Primary)+".localhost")
 	b, e := cmd.Output()
 	if e != nil {
 		if f, ok := e.(*exec.ExitError); ok {
@@ -185,10 +201,14 @@ func (a *Engine) probe(x Entry, c Project, n string) (string, string, int64) {
 }
 func (a *Engine) inspect(x *Entry) {
 	x.Memory = dockerMemory(x.ID, x.Path)
-	x.Reason = "unmanaged"
+	x.Reason = "primary"
 	if x.Kind == "Primary" {
 		c, e := project(x.Primary)
 		if e != nil {
+			return
+		}
+		if len(c.Primary.Status) > 0 {
+			x.State, x.URL, x.Memory = a.probe(*x, c, "")
 			return
 		}
 		u, e := url.Parse(c.Web.PrimaryURL)
@@ -199,29 +219,49 @@ func (a *Engine) inspect(x *Entry) {
 		res, e := client.Head(u.String())
 		if e == nil {
 			res.Body.Close()
-			if res.StatusCode < 500 {
+			if res.StatusCode < 400 {
 				x.URL = u.String()
 				x.State = "running"
 			}
 		}
 		return
 	}
-	if !x.Managed {
+	if x.ID == "" || x.Prunable != "" {
+		x.Reason = "missing"
 		return
 	}
 	x.Reason = "unverified"
 
-	if x.Locked {
+	if x.Branch != "(detached)" {
+		forge(x)
+		x.ReviewStatus = x.Forge
+		if x.ReviewStatus == "" {
+			x.ReviewStatus = x.Reason
+		}
+	}
+	if x.Branch == "(detached)" {
+		x.Reason = "detached"
+	} else if x.Locked {
 		x.Reason = "locked"
 	} else if x.Dirty {
 		x.Reason = "dirty"
 	} else if x.Agent != "" {
 		x.Reason = "reserved"
 	} else {
-		forge(x)
+		if x.Unpublished != 0 && x.Reason == "eligible" {
+			x.Reason = "unpublished"
+		}
 	}
 	c, e := project(x.Primary)
 	if e != nil {
+		return
+	}
+	if !x.Prepared {
+		x.State = "absent"
+		return
+	}
+	if len(c.Profiles) == 0 {
+		x.State = "stopped"
 		return
 	}
 	names, e := order(c, "")
@@ -251,21 +291,7 @@ func (a *Engine) recipe(x Entry, op string, o Options) error {
 		return e
 	}
 	switch op {
-	case "trust":
-		h, e := fingerprint(x)
-		if e != nil {
-			return e
-		}
-		if o.Confirm != h {
-			return fmt.Errorf("review %s and %s then repeat with --approve %s", x.Primary, x.Path, h)
-		}
-		if x.Kind == "Primary" {
-			_, e = a.db.Exec("INSERT OR REPLACE INTO approvals(root,digest) VALUES(?,?)", x.Primary, h)
-			return e
-		}
-		_, e = a.db.Exec("UPDATE trees SET trust=? WHERE path=?", h, x.Path)
-		return e
-	case "remove", "prune", "destroy":
+	case "remove", "cleanup", "destroy":
 		return a.remove(x, c, op, o)
 	case "open":
 		a.inspect(&x)
@@ -274,7 +300,11 @@ func (a *Engine) recipe(x Entry, op string, o Options) error {
 		}
 		return openBrowser(x.URL)
 	}
-	if len(c.Profiles) == 0 {
+	if x.Kind == "Primary" {
+		_, e = a.run(x, c, op, "")
+		return e
+	}
+	if len(c.Profiles) == 0 && !(op == "bootstrap" && len(c.Bootstrap) > 0) {
 		return errors.New("no profiles configured")
 	}
 	var ready int
@@ -294,6 +324,21 @@ func (a *Engine) recipe(x Entry, op string, o Options) error {
 		}
 	}
 	if op == "bootstrap" || op == "up" && ready == 0 {
+		unlock, err := a.lock("repo:" + x.Primary)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		current, err := a.selectTree(x.Path, Options{}, false)
+		if err != nil {
+			return err
+		}
+		if current.ID != x.ID {
+			return errors.New("checkout changed")
+		}
+		if !current.Prepared && current.PreparedCount >= current.Limits.Prepared {
+			return errors.New("prepared environment limit reached")
+		}
 		if _, e = a.run(x, c, "bootstrap", ""); e != nil {
 			return e
 		}

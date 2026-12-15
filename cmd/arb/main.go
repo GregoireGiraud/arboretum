@@ -4,28 +4,34 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/pelletier/go-toml/v2"
-	"github.com/spf13/cobra"
+
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"text/tabwriter"
+
+	"github.com/spf13/cobra"
 )
 
 type Config struct {
-	Reservation struct{ Duration string }
-	Dashboard   struct{ Port int }
-	Roots       []string `toml:"roots"`
-	Home        string   `toml:"worktree_home"`
+	Depth           int
+	Sort            string
+	Pinned, Exclude []string
+	Reservation     struct{ Duration string }
+	Dashboard       struct{ Port int }
+	Roots           []string `toml:"roots"`
+	Home            string   `toml:"worktree_home"`
 }
 type Tree struct {
-	Project string `json:"project"`
-	Kind    string `json:"kind"`
-	Branch  string `json:"branch"`
-	Path    string `json:"path"`
-	Head    string `json:"head"`
+	Pinned               bool
+	LockReason, Prunable string
+	Project              string `json:"project"`
+	Kind                 string `json:"kind"`
+	Branch               string `json:"branch"`
+	Path                 string `json:"path"`
+	Head                 string `json:"head"`
 }
 
 func git(dir string, args ...string) (string, error) {
@@ -55,6 +61,13 @@ func parse(raw string) []Tree {
 		t := &rows[len(rows)-1]
 		t.Project = filepath.Base(rows[0].Path)
 		switch k {
+		case "locked":
+			t.LockReason = v
+			if v == "" {
+				t.LockReason = "locked"
+			}
+		case "prunable":
+			t.Prunable = v
 		case "HEAD":
 			t.Head = v
 		case "branch":
@@ -71,89 +84,106 @@ func expand(p string) string {
 	}
 	return p
 }
-func config() (Config, error) {
-	c := Config{Home: "~/worktrees"}
-	dir, e := os.UserConfigDir()
-	if e != nil {
-		return c, e
-	}
-	b, e := os.ReadFile(filepath.Join(dir, "arboretum/config.toml"))
-	if e == nil {
-		if e = toml.Unmarshal(b, &c); e != nil {
-			return c, e
+
+func excluded(c Config, path string) bool {
+	for _, v := range c.Exclude {
+		if v == filepath.Base(path) || path == canonical(v) || strings.HasPrefix(path, canonical(v)+"/") {
+			return true
 		}
-	} else if !os.IsNotExist(e) {
-		return c, e
 	}
-	if roots := os.Getenv("WT_ROOTS"); roots != "" {
-		c.Roots = filepath.SplitList(roots)
-	}
-	if h := os.Getenv("WT_HOME"); h != "" {
-		c.Home = h
-	}
-	if len(c.Roots) == 0 {
-		p, e := git(".", "rev-parse", "--show-toplevel")
-		if e != nil {
-			p = "."
-		}
-		c.Roots = []string{p}
-	}
-	return c, nil
+	return false
 }
 func inventory(c Config) ([]Tree, error) {
-	out := []Tree{}
-	seen := map[string]bool{}
-	for _, root := range c.Roots {
-		root = expand(root)
-		dirs := []string{root}
-		if _, e := os.Stat(filepath.Join(root, ".git")); os.IsNotExist(e) {
-			entries, e := os.ReadDir(root)
-			if e != nil {
-				return nil, e
-			}
-			dirs = nil
-			for _, d := range entries {
-				if d.IsDir() {
-					dirs = append(dirs, filepath.Join(root, d.Name()))
-				}
-			}
+	groups := map[string][]Tree{}
+	names := map[string]int{}
+	var visit func(string, int) error
+	visit = func(dir string, left int) error {
+		if excluded(c, dir) {
+			return nil
 		}
-		for _, dir := range dirs {
-			if _, e := os.Stat(filepath.Join(dir, ".git")); e != nil {
-				continue
-			}
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
 			raw, e := git(dir, "worktree", "list", "--porcelain", "-z")
 			if e != nil {
-				return nil, e
+				return e
 			}
 			rows := parse(raw)
-			if len(rows) == 0 || seen[rows[0].Path] {
+			if len(rows) == 0 {
+				return nil
+			}
+			root := canonical(rows[0].Path)
+			if _, seen := groups[root]; !seen && !excluded(c, root) {
+				rows[0].Path = root
+				groups[root] = rows
+				names[filepath.Base(root)]++
+			}
+			return nil
+		}
+		if left <= 0 {
+			return nil
+		}
+		children, e := os.ReadDir(dir)
+		if e != nil {
+			return e
+		}
+		for _, d := range children {
+			if !d.IsDir() {
 				continue
 			}
-			seen[rows[0].Path] = true
-			out = append(out, rows...)
+			switch d.Name() {
+			case ".git", "node_modules", "vendor", ".venv", ".cache":
+				continue
+			}
+			if e := visit(filepath.Join(dir, d.Name()), left-1); e != nil && !os.IsPermission(e) {
+				return e
+			}
+		}
+		return nil
+	}
+	if c.Depth == 0 {
+		c.Depth = 3
+	}
+	for _, root := range c.Roots {
+		if e := visit(canonical(root), c.Depth); e != nil {
+			return nil, e
 		}
 	}
-	orderProjects(out)
+	var keys []string
+	rank := func(k string) int {
+		for i, p := range c.Pinned {
+			if canonical(p) == k || p == filepath.Base(k) && names[p] == 1 {
+				return i
+			}
+		}
+		return len(c.Pinned)
+	}
+	for k, rows := range groups {
+		keys = append(keys, k)
+		if names[filepath.Base(k)] > 1 {
+			for i := range rows {
+				rows[i].Project = k
+			}
+		}
+	}
+	slices.SortFunc(keys, func(a, b string) int {
+		if diff := rank(a) - rank(b); diff != 0 {
+			return diff
+		}
+		if c.Sort == "count" && len(groups[a]) != len(groups[b]) {
+			return len(groups[b]) - len(groups[a])
+		}
+		return strings.Compare(groups[a][0].Project, groups[b][0].Project)
+	})
+	out := []Tree{}
+	for _, k := range keys {
+		for i := range groups[k] {
+			groups[k][i].Pinned = rank(k) < len(c.Pinned)
+		}
+		out = append(out, groups[k]...)
+	}
 	return out, nil
 }
 
-func orderProjects(rows []Tree) {
-	counts := make(map[string]int)
-	for _, row := range rows {
-		counts[row.Project]++
-	}
-	// Keep each primary before its linked worktrees for Engine.entries.
-	sort.SliceStable(rows, func(i, j int) bool {
-		a, b := rows[i].Project, rows[j].Project
-		if counts[a] == counts[b] {
-			return a < b
-		}
-		return counts[a] > counts[b]
-	})
-}
-
-var version = "0.2.0-dev"
+var version = "0.3.0"
 
 func main() {
 	root := &cobra.Command{Use: "arb", Short: "Manage local Git worktrees", Version: version, SilenceUsage: true}
@@ -179,6 +209,7 @@ func main() {
 	}}
 	list.Flags().BoolVar(&asJSON, "json", false, "Print JSON")
 	root.AddCommand(list)
+	registerPreferences(root)
 	register(root)
 	if e := root.Execute(); e != nil {
 		os.Exit(1)

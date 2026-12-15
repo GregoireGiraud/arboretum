@@ -21,19 +21,6 @@ func TestProfileGraph(t *testing.T) {
 	}
 }
 
-func TestRecipeFile(t *testing.T) {
-	for p, want := range map[string]bool{
-		"arboretum.toml": true, "backend/compose.worktree.tpl.yaml": true, "backend/.make/dev.mk": true,
-		".make/arboretum.sh": true, ".make/compose/check.py": true, "frontend/docker/node/Dockerfile": true,
-		"backend/Makefile": true, "src/main.go": false, "backend/vendor/bin/run.sh": false,
-		"frontend/node_modules/x/Makefile": false, "frontend/arboretum.toml": false,
-	} {
-		if recipeFile(p) != want {
-			t.Error(p, !want)
-		}
-	}
-}
-
 func TestPreviewURL(t *testing.T) {
 	for raw, want := range map[string]bool{
 		"https://abc.cedar.localhost:3000/": true, "http://localhost:56609/": true, "http://127.0.0.1:8080/": true,
@@ -51,18 +38,5 @@ func TestGitSupported(t *testing.T) {
 		if (gitSupported(version) == nil) != ok {
 			t.Error(version)
 		}
-	}
-}
-
-func TestProjectOrder(t *testing.T) {
-	rows := []Tree{
-		{Project: "beta", Kind: "Primary"},
-		{Project: "zulu", Kind: "Primary"},
-		{Project: "zulu", Kind: "Linked"},
-		{Project: "alpha", Kind: "Primary"},
-	}
-	orderProjects(rows)
-	if rows[0].Project != "zulu" || rows[0].Kind != "Primary" || rows[1].Kind != "Linked" || rows[2].Project != "alpha" || rows[3].Project != "beta" {
-		t.Fatal(rows)
 	}
 }

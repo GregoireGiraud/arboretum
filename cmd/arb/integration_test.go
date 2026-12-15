@@ -35,7 +35,7 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal(e)
 	}
 	x, e := a.selectTree("topic/test", Options{}, false)
-	if e != nil || !x.Managed {
+	if e != nil || !x.CreatedByArb {
 		t.Fatal(x, e)
 	}
 	if e = a.action(x, "reserve", Options{Agent: "one", Duration: time.Minute}); e != nil {
@@ -70,6 +70,10 @@ func TestLifecycle(t *testing.T) {
 	if e = a.action(x, "remove", Options{Confirm: x.Branch}); e == nil {
 		t.Fatal("dirty checkout removed")
 	}
+	if e = a.action(x, "destroy", Options{Confirm: x.Branch}); e == nil {
+		t.Fatal("stale confirmation accepted")
+	}
+	x = checkout(t, a, x.Path)
 	if e = a.action(x, "destroy", Options{Confirm: x.Branch}); e != nil {
 		t.Fatal(e)
 	}
@@ -109,49 +113,32 @@ func TestApprovalAndProfileRecovery(t *testing.T) {
 	defer a.db.Close()
 	primary, err := a.selectTree("", Options{}, true)
 	must(err)
-	if err = a.create(primary, "sandbox", Options{}); err == nil {
+	must(a.create(primary, "sandbox", Options{}))
+	if _, err = os.Stat(root + "/operations"); !os.IsNotExist(err) {
 		t.Fatal("unapproved recipe executed")
 	}
 	x, err := a.selectTree("sandbox", Options{}, false)
 	must(err)
-	hash, err := fingerprint(primary)
-	must(err)
-	must(a.action(primary, "trust", Options{Confirm: hash}))
+	if a.action(x, "up", Options{}) == nil {
+		t.Fatal("unapproved start")
+	}
+	must(a.action(primary, "trust", Options{Approve: true}))
 	must(a.action(x, "up", Options{Profile: "web"}))
 	must(a.action(x, "down", Options{}))
-	must(os.WriteFile(x.Path+"/.gitignore", []byte("compose.override.yaml\n.make/local.*.mk\n.make/*.sh\n.verify/\n"), 0600))
-	must(os.MkdirAll(x.Path+"/.make", 0700))
-	must(os.MkdirAll(x.Path+"/backend/.make", 0700))
-	for _, path := range []string{"compose.override.yaml", ".make/local.dev.mk", ".make/recipe.sh", "backend/compose.override.yaml", "backend/.make/local.dev.mk"} {
-		file := x.Path + "/" + path
-		must(os.WriteFile(file, []byte("first"), 0600))
-		if a.trusted(x) == nil {
-			t.Fatal("new override accepted")
-		}
-		hash, err := fingerprint(x)
-		must(err)
-		must(a.action(x, "trust", Options{Confirm: hash}))
-		must(os.WriteFile(file, []byte("changed"), 0600))
-		if a.trusted(x) == nil {
-			t.Fatal("modified override accepted")
-		}
-		must(os.Remove(file))
-	}
-	must(os.MkdirAll(x.Path+"/.verify", 0700))
-	must(os.WriteFile(x.Path+"/.verify/runtime", []byte("runtime"), 0600))
-	must(a.trusted(x))
-	must(os.Remove(x.Path + "/.verify/runtime"))
-	must(os.Remove(x.Path + "/.gitignore"))
 	data, err := os.ReadFile(root + "/operations")
 	must(err)
 	if string(data) != "bootstrap\narb-up-qa\narb-up-web\narb-down-web\narb-down-qa\n" {
 		t.Fatal(string(data))
 	}
 	must(os.WriteFile(x.Path+"/Makefile", []byte(recipe+"# change\n"), 0600))
+	must(a.trusted(x))
+	must(a.action(primary, "trust", Options{Revoke: true}))
 	if a.action(x, "up", Options{}) == nil {
-		t.Fatal("changed linked recipe accepted")
+		t.Fatal("revoked permission accepted")
 	}
+	must(a.action(primary, "trust", Options{Approve: true}))
 	must(os.WriteFile(x.Path+"/Makefile", []byte(recipe), 0600))
+	x = checkout(t, a, x.Path)
 	must(a.action(x, "remove", Options{Confirm: x.Branch}))
 }
 
@@ -176,7 +163,7 @@ func TestReviewEligibility(t *testing.T) {
 		host, response string
 		eligible       bool
 	}{
-		{"github.com", `[{"state":"CLOSED","headRefOid":"abc"}]`, true},
+		{"github.com", `[{"state":"CLOSED","headRefOid":"abc"}]`, false},
 		{"github.com", `[{"state":"MERGED","headRefOid":"old"}]`, false},
 		{"github.com", `[{"state":"OPEN","headRefOid":"abc"}]`, false},
 		{"github.com", `[{"state":"MERGED","headRefOid":"abc","isCrossRepository":true}]`, false},

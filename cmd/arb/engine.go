@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -18,7 +19,9 @@ import (
 )
 
 type Project struct {
-	Git struct {
+	Primary          struct{ Up, Down, Status []string }
+	Bootstrap, Clean []string
+	Git              struct {
 		Base string
 		Max  int `toml:"max_worktrees"`
 	}
@@ -36,21 +39,26 @@ type Profile struct {
 	Up, Down, Status []string
 }
 type Entry struct {
+	Revision, ReviewStatus string
+	Actions                []string
 	ReviewURL, ReviewTitle string
 	Locked                 bool
 	Unpublished            int
 	Profiles               map[string]string
 	Tree
-	Primary                   string
-	ID                        string
-	Created                   int64
-	Agent                     string
-	Until                     int64
-	Managed                   bool
-	Dirty                     bool
-	Activity                  int64
-	State, URL, Forge, Reason string
-	Memory                    int64
+	Primary                                                                 string
+	ID                                                                      string
+	Created                                                                 int64
+	Agent                                                                   string
+	Until                                                                   int64
+	CreatedByArb, Prepared, Trusted, Recipes, CanStart, CanStop, CanPrepare bool
+	LinkedCount, PreparedCount                                              int
+	Limits                                                                  Limits
+	ProfilesAvailable                                                       []string
+	Dirty                                                                   bool
+	Activity                                                                int64
+	State, URL, Forge, Reason                                               string
+	Memory                                                                  int64
 }
 type Engine struct {
 	contextOnly bool
@@ -82,7 +90,7 @@ func connect() (*Engine, error) {
 		db.Close()
 		return nil, e
 	}
-	_, e = db.Exec("CREATE TABLE IF NOT EXISTS approvals(root TEXT PRIMARY KEY, digest TEXT NOT NULL)")
+	_, e = db.Exec("CREATE TABLE IF NOT EXISTS permissions(root TEXT PRIMARY KEY)")
 	return &Engine{db: db, dir: d, cfg: c}, e
 }
 func (a *Engine) entries() ([]Entry, error) {
@@ -100,21 +108,42 @@ func (a *Engine) entries() ([]Entry, error) {
 		dir, err := git(t.Path, "rev-parse", "--absolute-git-dir")
 		if err == nil {
 			x.ID = digest(primary + "\n" + dir + "\n" + t.Branch)[:16]
+			if t.Kind == "Primary" {
+				x.ID = digest(primary)[:16]
+			}
 			_, lockErr := os.Stat(filepath.Join(dir, "locked"))
-			x.Locked = lockErr == nil
+			x.Locked = lockErr == nil || x.LockReason != ""
 			var id string
 			if a.db != nil {
-				err = a.db.QueryRow("SELECT identity,created,agent,until FROM trees WHERE path=?", t.Path).Scan(&id, &x.Created, &x.Agent, &x.Until)
+				err = a.db.QueryRow("SELECT identity,COALESCE(created,0),agent,until,ready FROM trees WHERE path=?", t.Path).Scan(&id, &x.Created, &x.Agent, &x.Until, &x.Prepared)
 			}
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return nil, err
 			}
-			x.Managed = t.Kind == "Linked" && id == x.ID && x.Branch != "(detached)" && marker(dir) == id
+			if t.Kind == "Linked" {
+				if id != "" && marker(dir) == id {
+					x.ID = id
+				} else {
+					info, e := os.Stat(dir)
+					if e != nil {
+						return nil, e
+					}
+					x.ID = digest(fmt.Sprintf("%s:%s:%d", primary, dir, info.Sys().(*syscall.Stat_t).Ino))[:16]
+				}
+			}
+			if id != x.ID {
+				x.Created = 0
+				x.Agent = ""
+				x.Until = 0
+				x.Prepared = false
+			}
+			x.CreatedByArb = t.Kind == "Linked" && id == x.ID && x.Branch != "(detached)" && marker(dir) == id
 			if f, e := os.Stat(filepath.Join(dir, "logs/HEAD")); e == nil {
 				x.Activity = f.ModTime().Unix()
 			}
 		}
 		if t.Kind == "Linked" && !a.contextOnly {
+			x.Unpublished = -1
 			if n, err := git(t.Path, "rev-list", "--count", "HEAD", "--not", "--remotes"); err == nil {
 				fmt.Sscan(n, &x.Unpublished)
 			}
@@ -122,9 +151,13 @@ func (a *Engine) entries() ([]Entry, error) {
 		if x.Until <= time.Now().Unix() {
 			x.Agent = ""
 		}
-		s, err := git(t.Path, "--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain")
-		x.Dirty = err != nil || s != ""
+		x.Revision, x.Dirty = worktreeRevision(t.Path)
 		result = append(result, x)
+	}
+	if !a.contextOnly {
+		if err := a.describe(result); err != nil {
+			return nil, err
+		}
 	}
 	return result, nil
 }
@@ -169,10 +202,10 @@ func project(p string) (Project, error) {
 }
 
 type Options struct {
-	Repo, From, Profile, Agent, Confirm string
-	GitOnly, NoStart, JSON, All, Apply  bool
-	ForceRelease                        bool
-	Duration                            time.Duration
+	Repo, From, Profile, Agent, Confirm                                      string
+	GitOnly, Prepare, Start, JSON, All, Apply, DeleteBranch, Approve, Revoke bool
+	ForceRelease                                                             bool
+	Duration                                                                 time.Duration
 }
 
 func (a *Engine) selectTree(name string, o Options, create bool) (Entry, error) {
@@ -198,7 +231,7 @@ func (a *Engine) selectTree(name string, o Options, create bool) (Entry, error) 
 		if !create && name != "" && x.Branch != name && x.Path != name {
 			continue
 		}
-		if (o.Repo == "" || x.Path == cur) && local == x.Primary && (create || name != "" || x.Path == cur) {
+		if name != "(detached)" && (o.Repo == "" || x.Path == cur) && local == x.Primary && (create || name != "" || x.Path == cur) {
 			return x, nil
 		}
 		if name != "" || create || x.Kind == "Primary" {
@@ -215,7 +248,11 @@ func (a *Engine) create(p Entry, name string, o Options) error {
 	if e != nil {
 		return e
 	}
-	defer unlock()
+	defer func() {
+		if unlock != nil {
+			unlock()
+		}
+	}()
 	cfg, e := project(p.Primary)
 	if e != nil {
 		return e
@@ -227,16 +264,19 @@ func (a *Engine) create(p Entry, name string, o Options) error {
 	if e != nil {
 		return e
 	}
-	count := 0
-	for _, x := range rows {
-		if x.Primary == p.Path && x.Managed {
-			count++
+	found := false
+	for _, row := range rows {
+		if row.Path == p.Primary && row.Kind == "Primary" && row.ID == p.ID {
+			found = true
+			if row.LinkedCount >= row.Limits.Worktrees {
+				return errors.New("worktree limit reached")
+			}
 		}
 	}
-	if cfg.Git.Max > 0 && count >= cfg.Git.Max {
-		return errors.New("worktree limit reached")
+	if !found {
+		return errors.New("project changed")
 	}
-	path, e := filepath.Abs(filepath.Join(expand(a.cfg.Home), p.Project, strings.ReplaceAll(name, "/", "-")+"-"+digest(p.Path + name)[:10]))
+	path, e := filepath.Abs(filepath.Join(expand(a.cfg.Home), filepath.Base(p.Primary), strings.ReplaceAll(name, "/", "-")+"-"+digest(p.Path + name)[:10]))
 	if e != nil {
 		return e
 	}
@@ -278,7 +318,9 @@ func (a *Engine) create(p Entry, name string, o Options) error {
 		return e
 	}
 	fmt.Println(path)
-	if o.GitOnly || len(cfg.Profiles) == 0 {
+	unlock()
+	unlock = nil
+	if !o.Start && !o.Prepare {
 		return nil
 	}
 	x, e := a.selectTree(path, o, false)
@@ -286,17 +328,17 @@ func (a *Engine) create(p Entry, name string, o Options) error {
 		return e
 	}
 	op := "up"
-	if o.NoStart {
+	if o.Prepare {
 		op = "bootstrap"
 	}
 	return a.action(x, op, o)
 }
 func (a *Engine) action(x Entry, op string, o Options) error {
-	if op == "trust" && x.Kind == "Primary" {
-		return a.recipe(x, op, o)
+	if x.ID == "" || x.Prunable != "" {
+		return errors.New("missing checkout")
 	}
-	if !x.Managed {
-		return errors.New("only managed linked checkouts are eligible")
+	if x.Kind == "Primary" && (op == "remove" || op == "destroy" || op == "cleanup") {
+		return errors.New("cannot remove Primary")
 	}
 	release, e := a.lock(x.Path)
 	if e != nil {
@@ -307,8 +349,19 @@ func (a *Engine) action(x Entry, op string, o Options) error {
 	if e != nil {
 		return e
 	}
-	if !fresh.Managed || fresh.ID != x.ID || fresh.Head != x.Head {
+	if fresh.ID != x.ID || fresh.Branch != x.Branch || fresh.Head != x.Head {
 		return errors.New("checkout changed")
+	}
+	if op == "remove" || op == "destroy" || op == "cleanup" {
+		if fresh.Agent != x.Agent || fresh.Until != x.Until || fresh.Revision != x.Revision || fresh.Dirty != x.Dirty || fresh.Prepared != x.Prepared || fresh.Unpublished != x.Unpublished || fresh.Locked != x.Locked {
+			return errors.New("checkout or reservation changed, review before removing")
+		}
+	}
+	if op == "trust" {
+		return a.authorize(fresh, o)
+	}
+	if _, e = a.db.Exec("INSERT INTO trees(path,identity,created) VALUES(?,?,0) ON CONFLICT(path) DO UPDATE SET identity=excluded.identity,created=0,agent='',until=0,ready=0 WHERE identity<>excluded.identity", x.Path, x.ID); e != nil {
+		return e
 	}
 	if op == "release" {
 		if o.ForceRelease && (fresh.Agent != x.Agent || fresh.Until != x.Until) {
@@ -338,8 +391,8 @@ func (a *Engine) action(x Entry, op string, o Options) error {
 		return fmt.Errorf("reserved by %s", x.Agent)
 	}
 	if op == "reserve" {
-		if o.Agent == "" || o.Duration <= 0 || o.Duration > 20*time.Minute {
-			return errors.New("provide --agent and a duration up to 20m")
+		if o.Agent == "" || o.Duration <= 0 {
+			return errors.New("provide --agent and a positive duration")
 		}
 		_, e = a.db.Exec("UPDATE trees SET agent=?,until=? WHERE path=?", o.Agent, time.Now().Add(o.Duration).Unix(), x.Path)
 		return e
@@ -351,7 +404,7 @@ func register(root *cobra.Command) {
 		Use: "context", Short: "Summarize local checkout availability without starting services", Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error { return sessionContext() },
 	})
-	for _, op := range strings.Fields("status check advise doctor create reserve release trust bootstrap up down open remove prune dashboard") {
+	for _, op := range strings.Fields("status check advise doctor create reserve release trust bootstrap up down open remove destroy cleanup prune dashboard") {
 		o := Options{}
 		cmd := &cobra.Command{Use: op + " [branch]", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 			a, e := connect()
@@ -373,14 +426,36 @@ func register(root *cobra.Command) {
 			if op == "dashboard" {
 				return a.dashboard(name)
 			}
-			if op == "prune" && o.Apply && name != "" {
+			if op == "prune" {
+				if name != "" {
+					return errors.New("use --project to select the repository")
+				}
+				p, e := a.selectTree("", o, true)
+				if e != nil {
+					return e
+				}
+				args := []string{"worktree", "prune", "--verbose", "--expire=now"}
+				if !o.Apply {
+					args = append(args, "--dry-run")
+				}
+				unlock, err := a.lock("repo:" + p.Primary)
+				if err != nil {
+					return err
+				}
+				defer unlock()
+				command := exec.Command("git", append([]string{"-C", p.Path}, args...)...)
+				command.Stdout = os.Stdout
+				command.Stderr = os.Stderr
+				return command.Run()
+			}
+			if op == "cleanup" && o.Apply && name != "" {
 				target, err := a.selectTree(name, o, false)
 				if err != nil {
 					return err
 				}
 				name = target.Path
 			}
-			if op == "prune" && o.Apply && name == "" && !o.All {
+			if op == "cleanup" && o.Apply && name == "" && !o.All {
 				return errors.New("select a branch or confirm --all")
 			}
 			if op == "doctor" {
@@ -394,7 +469,7 @@ func register(root *cobra.Command) {
 				fmt.Println("Git and SQLite ready")
 				return nil
 			}
-			if op == "check" || op == "status" || op == "advise" || op == "prune" || op == "down" && o.All {
+			if op == "check" || op == "status" || op == "advise" || op == "cleanup" || op == "down" && o.All {
 				rows, e := a.entries()
 				if e != nil {
 					return e
@@ -407,7 +482,7 @@ func register(root *cobra.Command) {
 						continue
 					}
 					if op == "down" {
-						if x.Managed {
+						if x.Kind == "Linked" && x.CanStop && x.Prepared {
 							failures = append(failures, a.action(*x, op, o))
 						}
 						continue
@@ -422,7 +497,7 @@ func register(root *cobra.Command) {
 						a.inspect(x)
 					}
 					selected = append(selected, *x)
-					if op == "prune" && o.Apply && x.Reason == "eligible" {
+					if op == "cleanup" && o.Apply && x.Reason == "eligible" {
 						failures = append(failures, a.action(*x, op, o))
 					}
 					if o.JSON {
@@ -438,6 +513,10 @@ func register(root *cobra.Command) {
 			x, e := a.selectTree(name, o, op == "create")
 			if e != nil {
 				return e
+			}
+			if op == "remove" || op == "destroy" {
+				a.inspect(&x)
+				fmt.Fprintf(os.Stderr, "%s %s dirty=%t unpublished=%d reservation=%s review=%s state=%s profiles=%v cleanup-may-delete-services-and-volumes=%t delete-local-branch=%t\n", x.Path, x.Head, x.Dirty, x.Unpublished, x.Agent, x.ReviewStatus, x.State, x.ProfilesAvailable, x.Prepared, o.DeleteBranch)
 			}
 			if op == "create" {
 				return a.create(x, name, o)
@@ -456,22 +535,30 @@ func register(root *cobra.Command) {
 		f.StringVar(&o.Agent, "agent", "", "Reservation owner")
 		switch op {
 		case "trust":
-			f.StringVar(&o.Confirm, "approve", "", "Reviewed recipe digest")
+			f.BoolVar(&o.Approve, "approve", false, "Allow current and future recipes on all branches, including external contributions")
+			f.BoolVar(&o.Revoke, "revoke", false, "Revoke permission")
 		case "release":
 			f.BoolVar(&o.ForceRelease, "force", false, "Manually override the active reservation")
 		case "reserve":
 			f.DurationVar(&o.Duration, "duration", 20*time.Minute, "Lease duration")
 		case "create":
 			f.StringVar(&o.From, "from", "", "Base revision")
-			f.BoolVar(&o.NoStart, "no-start", false, "Prepare only")
+			f.BoolVar(&o.Prepare, "prepare", false, "Prepare only")
+			f.BoolVar(&o.Start, "up", false, "Prepare and start")
 			f.BoolVar(&o.GitOnly, "git-only", false, "Skip recipes")
+			cmd.MarkFlagsMutuallyExclusive("prepare", "up", "git-only")
 		case "prune":
+			f.BoolVar(&o.Apply, "apply", false, "Prune stale Git metadata")
+		case "cleanup":
 			f.BoolVar(&o.All, "all", false, "Select all eligible checkouts")
 			f.BoolVar(&o.Apply, "apply", false, "Remove eligible checkouts")
-		case "remove":
+		case "remove", "destroy":
+			if op == "destroy" {
+				f.BoolVar(&o.DeleteBranch, "delete-branch", false, "Also delete local branch")
+			}
 			f.StringVar(&o.Confirm, "confirm", "", "Repeat branch name")
 		case "down":
-			f.BoolVar(&o.All, "all", false, "All managed checkouts")
+			f.BoolVar(&o.All, "all", false, "All prepared Linked checkouts")
 		}
 		f.StringVar(&o.Profile, "profile", "", "Environment profile")
 		f.BoolVar(&o.JSON, "json", false, "JSON inventory")

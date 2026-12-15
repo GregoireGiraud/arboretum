@@ -83,10 +83,13 @@ func forge(x *Entry) {
 	}
 	x.Forge = state
 	x.Reason = "review open"
-	if state == "merged" || state == "closed" {
+	if state == "closed" {
+		x.Reason = "closed without merge"
+	}
+	if state == "merged" {
 		x.Reason = "different HEAD"
 	}
-	if (state == "merged" || state == "closed") && sha == x.Head {
+	if state == "merged" && sha != "" && sha == x.Head {
 		x.Reason = "eligible"
 	}
 }
@@ -95,7 +98,7 @@ func (a *Engine) archive(x Entry, c Project) error {
 	if len(paths) == 0 {
 		paths = []string{".verify/evidence"}
 	}
-	dst := filepath.Join(a.dir, "archives", x.Project, x.ID, time.Now().UTC().Format("20060102T150405.000000000Z"))
+	dst := filepath.Join(a.dir, "archives", filepath.Base(x.Primary), x.ID, time.Now().UTC().Format("20060102T150405.000000000Z"))
 	for i, p := range paths {
 		if !filepath.IsLocal(p) || filepath.Clean(p) == "." {
 			return errors.New("invalid archive path")
@@ -127,13 +130,16 @@ func (a *Engine) remove(x Entry, c Project, op string, o Options) error {
 		return e
 	}
 	defer release()
-	if op == "prune" {
+	if op == "cleanup" {
 		a.inspect(&x)
 		if x.Reason != "eligible" {
 			return errors.New("no longer eligible")
 		}
-	} else if o.Confirm != x.Branch {
-		return errors.New("repeat branch with --confirm")
+	} else if o.Confirm != confirmation(x) {
+		return errors.New("repeat branch (path for detached HEAD) with --confirm")
+	}
+	if x.Revision == "" {
+		return errors.New("cannot establish worktree state")
 	}
 	if op != "destroy" && x.Dirty {
 		return errors.New("uncommitted changes")
@@ -145,7 +151,7 @@ func (a *Engine) remove(x Entry, c Project, op string, o Options) error {
 	if _, e = os.Stat(filepath.Join(dir, "locked")); !os.IsNotExist(e) {
 		return errors.New("locked checkout")
 	}
-	if branch, err := git(x.Path, "symbolic-ref", "--short", "HEAD"); err != nil || branch != x.Branch || marker(dir) != x.ID {
+	if branch, err := git(x.Path, "symbolic-ref", "--short", "HEAD"); (err != nil && x.Branch != "(detached)") || (err == nil && branch != x.Branch) || x.CreatedByArb && marker(dir) != x.ID {
 		return errors.New("checkout identity changed")
 	}
 	if e = a.archive(x, c); e != nil && !(op == "destroy" && o.Apply) {
@@ -155,10 +161,7 @@ func (a *Engine) remove(x Entry, c Project, op string, o Options) error {
 	if e = a.db.QueryRow("SELECT ready FROM trees WHERE path=?", x.Path).Scan(&ready); e != nil {
 		return e
 	}
-	if ready != 0 {
-		if len(c.Profiles) == 0 {
-			return errors.New("missing cleanup configuration")
-		}
+	if ready != 0 && (len(c.Profiles) > 0 || len(c.Clean) > 0) {
 		if _, e = a.run(x, c, "clean", ""); e != nil {
 			return e
 		}
@@ -167,6 +170,12 @@ func (a *Engine) remove(x Entry, c Project, op string, o Options) error {
 	if e != nil || head != x.Head {
 		return errors.New("HEAD changed")
 	}
+	if branch, err := git(x.Path, "symbolic-ref", "--short", "HEAD"); (err != nil && x.Branch != "(detached)") || (err == nil && branch != x.Branch) {
+		return errors.New("branch changed")
+	}
+	if revision, _ := worktreeRevision(x.Path); revision != x.Revision {
+		return errors.New("local changes during cleanup, retry after review")
+	}
 	args := []string{"worktree", "remove"}
 	if op == "destroy" {
 		args = append(args, "--force")
@@ -174,11 +183,44 @@ func (a *Engine) remove(x Entry, c Project, op string, o Options) error {
 	if _, e = git(x.Primary, append(args, x.Path)...); e != nil {
 		return e
 	}
-	if op != "remove" {
+	if op == "cleanup" || op == "destroy" && o.DeleteBranch && x.Branch != "(detached)" {
 		if _, e = git(x.Primary, "update-ref", "-d", "refs/heads/"+x.Branch, x.Head); e != nil {
 			return e
 		}
 	}
 	_, e = a.db.Exec("DELETE FROM trees WHERE path=?", x.Path)
 	return e
+}
+
+func confirmation(x Entry) string {
+	if x.Branch == "(detached)" {
+		return x.Path
+	}
+	return x.Branch
+}
+
+// Include file metadata so an edit to an already dirty file invalidates confirmation.
+func worktreeRevision(path string) (string, bool) {
+	raw, err := git(path, "--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain", "-z", "--untracked-files=all")
+	if err != nil {
+		return "", true
+	}
+	var revision strings.Builder
+	revision.WriteString(raw)
+	if raw != "" {
+		staged, e := git(path, "ls-files", "--stage", "-z")
+		if e != nil {
+			return "", true
+		}
+		revision.WriteString(staged)
+	}
+	for _, line := range strings.Split(raw, "\x00") {
+		if len(line) < 4 {
+			continue
+		}
+		if info, e := os.Lstat(filepath.Join(path, line[3:])); e == nil {
+			fmt.Fprintf(&revision, "|%d:%d", info.Size(), info.ModTime().UnixNano())
+		}
+	}
+	return digest(revision.String()), raw != ""
 }

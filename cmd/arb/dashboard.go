@@ -143,7 +143,21 @@ func (a *Engine) dashboard(mode string) error {
 			deny()
 			return
 		}
+		cfg, err := config()
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		// Each request sees a consistent preference snapshot.
+		engine := *a
+		engine.cfg = cfg
+		a := &engine
 		var input struct {
+			Changes                              map[string]*string
+			Approve, Revoke, DeleteBranch, Dirty bool
+			Prepared                             bool
+			Unpublished                          int
+			Branch, Revision                     string
 			Op, Path, ID, Head, Profile, Confirm string
 			Skip, Stopped, ForceRelease          bool
 			Owner                                string
@@ -151,6 +165,41 @@ func (a *Engine) dashboard(mode string) error {
 		}
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&input) != nil {
 			deny()
+			return
+		}
+		if input.Op == "settings" {
+			if input.Path != "" {
+				p, err := a.selectTree("", Options{Repo: input.Path}, true)
+				if err != nil || p.Path != input.Path {
+					deny()
+					return
+				}
+			}
+			if len(input.Changes) > 0 {
+				if err := a.change(input.Path, input.Changes); err != nil {
+					http.Error(w, err.Error(), 409)
+					return
+				}
+			}
+			prefs, err := a.settings(input.Path, false)
+			if err != nil {
+				http.Error(w, err.Error(), 409)
+				return
+			}
+			if input.Path != "" {
+				shared, err := project(input.Path)
+				if err != nil {
+					http.Error(w, err.Error(), 409)
+					return
+				}
+				for k, v := range map[string]any{"git.base": shared.Git.Base, "web.primary_url": shared.Web.PrimaryURL, "environment.default_profile": shared.Environment.Default, "profiles": shared.Profiles, "primary": shared.Primary, "bootstrap": shared.Bootstrap, "clean": shared.Clean, "archive.paths": shared.Archive.Paths} {
+					value, _ := json.Marshal(v)
+					if string(value) != "null" && string(value) != `""` {
+						prefs[k] = Preference{string(value), "arboretum.toml"}
+					}
+				}
+			}
+			json.NewEncoder(w).Encode(prefs)
 			return
 		}
 		if input.Op == "list" {
@@ -163,18 +212,22 @@ func (a *Engine) dashboard(mode string) error {
 			slots := make(chan struct{}, 4)
 			for i := range rows {
 				slots <- struct{}{}
-				jobs.Go(func() { defer func() { <-slots }(); a.inspect(&rows[i]) })
+				jobs.Go(func() {
+					defer func() { <-slots }()
+					a.inspect(&rows[i])
+					rows[i].Actions = availableActions(rows[i], "dashboard-"+digest(cookie.Value)[:10])
+				})
 			}
 			jobs.Wait()
 			json.NewEncoder(w).Encode(rows)
 			return
 		}
-		if !strings.Contains(" up down release prune destroy ", " "+input.Op+" ") || strings.ContainsAny(input.Op, " ") {
+		if !strings.Contains(" up down release reserve cleanup destroy remove trust bootstrap create ", " "+input.Op+" ") || strings.ContainsAny(input.Op, " ") {
 			deny()
 			return
 		}
 		x, e := a.selectTree(input.Path, Options{}, false)
-		if e != nil || x.ID != input.ID || x.Head != input.Head || input.Op == "destroy" && !input.Stopped {
+		if e != nil || x.ID != input.ID || x.Head != input.Head || (input.Op == "destroy" || input.Op == "remove") && (!input.Stopped || input.Prepared != x.Prepared || input.Unpublished != x.Unpublished || input.Revision != x.Revision || input.Dirty != x.Dirty || input.Owner != x.Agent || input.Until != x.Until) {
 			deny()
 			return
 		}
@@ -182,7 +235,17 @@ func (a *Engine) dashboard(mode string) error {
 			http.Error(w, "Refresh and confirm the current reservation override", 409)
 			return
 		}
-		e = a.action(x, input.Op, Options{ForceRelease: input.ForceRelease, Profile: input.Profile, Confirm: input.Confirm, Apply: input.Skip})
+		if input.Op == "create" {
+			if x.Kind != "Primary" {
+				deny()
+				return
+			}
+			e = a.create(x, input.Branch, Options{})
+		} else {
+			agent := "dashboard-" + digest(cookie.Value)[:10]
+			d, _ := time.ParseDuration(a.cfg.Reservation.Duration)
+			e = a.action(x, input.Op, Options{Approve: input.Approve, Revoke: input.Revoke, DeleteBranch: input.DeleteBranch, Agent: agent, Duration: d, ForceRelease: input.ForceRelease, Profile: input.Profile, Confirm: input.Confirm, Apply: input.Skip})
+		}
 		if e != nil {
 			http.Error(w, e.Error(), 409)
 			return
@@ -223,4 +286,41 @@ func (a *Engine) dashboard(mode string) error {
 		return nil
 	}
 	return e
+}
+
+func availableActions(x Entry, owner string) []string {
+	ops := []string{}
+	if x.ID == "" || x.Prunable != "" {
+		return ops
+	}
+	if x.Agent != "" {
+		ops = append(ops, "release")
+	} else {
+		ops = append(ops, "reserve")
+	}
+	if x.Kind == "Primary" {
+		ops = append(ops, "create")
+	}
+	if x.Recipes || x.Trusted {
+		ops = append(ops, "trust")
+	}
+	if x.Trusted && (x.Agent == "" || x.Agent == owner) {
+		if x.CanPrepare && !x.Prepared {
+			ops = append(ops, "bootstrap")
+		}
+		if x.CanStart {
+			ops = append(ops, "up")
+		}
+		if x.CanStop {
+			ops = append(ops, "down")
+		}
+	}
+	if x.Kind == "Linked" && !x.Locked {
+		ops = append(ops, "cleanup")
+		if !x.Dirty && (x.Agent == "" || x.Agent == owner) {
+			ops = append(ops, "remove")
+		}
+		ops = append(ops, "destroy")
+	}
+	return ops
 }

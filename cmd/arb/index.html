@@ -49,6 +49,8 @@ dialog{width:min(720px,94vw);padding:20px}dialog footer{position:sticky;bottom:0
 #decision nav button[aria-pressed=true]{background:var(--accent);color:var(--panel)}
 #decision .setting[hidden]{display:none}
 @media(max-width:600px){.setting,.choice{display:block}.columns{display:block}}
+.preview{display:flex;align-items:center;gap:6px;font-size:12px;white-space:normal;overflow-wrap:anywhere;max-width:32em}
+.preview button{font-size:11px;padding:2px 6px}
 </style>
 <header><svg width="30" height="32" fill="none" stroke="#abedc9" stroke-width="2.4"><path d="M15 30V6M15 22L5 12M15 17L25 7"/><circle cx="5" cy="10" r="3"/><circle cx="15" cy="4" r="3"/><circle cx="25" cy="5" r="3"/></svg><b>Arboretum</b>{{if .}}<strong>VERIFY</strong>{{end}}<span id="time"></span><button onclick="refresh()">↻ Refresh</button></header>
 <main><h1>Worktrees</h1><p id="stats"></p>
@@ -130,14 +132,14 @@ function draw(){
  $('bulk').textContent=selected.size?selected.size+' selected':''
  if(selected.size)addActions($('bulk'),[...selected])
  if(!visible.length){$('rows').textContent='No matching worktrees.';return}
- const cols={branch:'Branch',kind:'Type',Created:'Created',Activity:'Last activity',State:'Profile state',Agent:'Reservation',Forge:'Review',Memory:'Memory',Reason:'Cleanup'}
+ const cols={branch:'Branch',kind:'Type',Activity:'Last activity',State:'Profile state',Agent:'Reservation',Forge:'Review',Memory:'Memory',Reason:'Cleanup'}
  $('rows').innerHTML=''
- for(const p of new Set(visible.map(x=>x.project))){
- const group=visible.filter(x=>x.project===p).sort((a,b)=>String(a[sort]).localeCompare(String(b[sort]),undefined,{numeric:true})*(reverse?-1:1))
+ for(const p of new Set(visible.map(x=>x.Primary))){
+ const group=visible.filter(x=>x.Primary===p).sort((a,b)=>Number(b.kind==='Primary')-Number(a.kind==='Primary')||String(a[sort]).localeCompare(String(b[sort]),undefined,{numeric:true})*(reverse?-1:1))
  const d=document.createElement('details');d.open=!collapsed.has(group[0].Primary)||!!$('query').value;d.ontoggle=()=>{if(!$('query').value)d.open?collapsed.delete(group[0].Primary):collapsed.add(group[0].Primary)}
  const count=(label,fn)=>{const k=group.filter(fn).length;return k?'　'+k+' '+label:''}
  const first=group[0],over=first.LinkedCount>first.Limits.Worktrees||first.PreparedCount>first.Limits.Prepared
- d.innerHTML='<summary>'+(first.Pinned?'★ ':'')+esc(p)+'　<small>'+group.length+' worktree'+(group.length===1?'':'s')+'</small>'+(over?badge('Over limit','warn'):'')+'<span class="recap">'+count('running',x=>x.State==='running')+count('reserved',x=>x.Agent)+count('dirty',x=>x.Dirty)+'</span></summary><table><thead><tr><th></th>'+Object.entries(cols).map(([k,v])=>'<th data-key="'+k+'">'+v+'</th>').join('')+'<th></th></tr></thead><tbody></tbody></table>'
+ d.innerHTML='<summary>'+(first.Pinned?'★ ':'')+esc(first.project)+'　<small>'+group.length+' worktree'+(group.length===1?'':'s')+'</small>'+(over?badge('Over limit','warn'):'')+'<span class="recap">'+count('running',x=>x.State==='running')+count('reserved',x=>x.Agent)+count('dirty',x=>x.Dirty)+'</span></summary><table><thead><tr><th></th>'+Object.entries(cols).map(([k,v])=>'<th data-key="'+k+'">'+v+'</th>').join('')+'<th></th></tr></thead><tbody></tbody></table>'
  d.querySelectorAll('th[data-key]').forEach(th=>th.onclick=()=>{reverse=sort===th.dataset.key&&!reverse;sort=th.dataset.key;draw()})
  for(const x of group){
  const r=d.querySelector('tbody').insertRow()
@@ -145,12 +147,17 @@ function draw(){
  const active=opened===x.path
  if(active)r.className='current'
  const cells=[x.ID?'<input type="checkbox" aria-label="Select" '+(selected.has(x)?'checked':'')+'>':'',
- '<button class="link" aria-expanded="'+active+'">'+(active?'▾ ':'▸ ')+'<code>'+esc(x.branch)+'</code></button>'+(x.Dirty?' <b title="Dirty" style="color:var(--gold)">●</b>':'')+(x.URL?'　<a target="_blank" rel="noopener" href="'+esc(x.URL)+'">Open ↗</a>':''),
- x.kind==='Primary'?'<em>◆ Primary</em>':'↳ Linked',age(x.Created),ago(x.Activity),state(x.State),x.Agent?badge(x.Agent,'info'):'—',x.Forge?state(x.Forge):'—',
+ '<button class="link" aria-expanded="'+active+'">'+(active?'▾ ':'▸ ')+'<code>'+esc(x.branch)+'</code></button>'+(x.Dirty?' <b title="Dirty" style="color:var(--gold)">●</b>':'')+(x.URL?'<div class="preview"><a target="_blank" rel="noopener" href="'+esc(x.URL)+'">'+esc(x.URL)+'</a> <button class="copy" aria-label="Copy URL">Copy</button></div>':''),
+ x.kind==='Primary'?'<em>◆ Primary</em>':'↳ Linked',ago(x.Activity),state(x.State),x.Agent?badge(x.Agent,'info'):'—',x.Forge?state(x.Forge):'—',
  x.Memory?Math.round(x.Memory/1048576)+' MB':'—',x.kind==='Primary'?'—':state(x.Reason),x.ID?'<button class="more" aria-label="Actions">⋯</button>':'']
  r.innerHTML=cells.map(c=>'<td>'+c+'</td>').join('')
  r.onclick=e=>{
   if(e.target.closest('a'))return
+  if(e.target.matches('.copy')){
+   const b=e.target
+   navigator.clipboard.writeText(x.URL).then(()=>b.textContent='Copied',()=>b.textContent='Copy failed').finally(()=>setTimeout(()=>b.textContent='Copy',1800))
+   return
+  }
   if(e.target.closest('.more'))return menu(x)
   if(e.target.type==='checkbox'){if(e.target.checked)selected.add(x);else selected.delete(x)}
   else opened=active?'':x.path
@@ -160,7 +167,7 @@ function draw(){
   const td=d.querySelector('tbody').insertRow().insertCell()
   td.colSpan=cells.length;td.className='expanded'
   const review=x.ReviewURL?'<a rel="noopener" target="_blank" href="'+esc(x.ReviewURL)+'">'+esc(x.ReviewTitle)+' ↗</a>':''
-  const parts=[['Git','<code>'+esc(x.path)+'</code>',esc(x.head.slice(0,10))+' · '+(x.Dirty?'Uncommitted':'Clean')+' · '+x.Unpublished+' unpublished',review,esc(x.LockReason||x.Prunable)],
+  const parts=[['Git','<code>'+esc(x.path)+'</code>','Created · '+age(x.Created),esc(x.head.slice(0,10))+' · '+(x.Dirty?'Uncommitted':'Clean')+' · '+x.Unpublished+' unpublished',review,esc(x.LockReason||x.Prunable)],
    ['Environment',esc(Object.entries(x.Profiles||{}).map(([k,v])=>k+' · '+v).join(', ')||x.State),x.LinkedCount+'/'+x.Limits.Worktrees+' linked · '+x.PreparedCount+'/'+x.Limits.Prepared+' prepared',x.Recipes?(x.Trusted?'Authorized':'Recipes disabled'):'No recipes'],
    ['Reservation',x.Agent?esc(x.Agent)+' until '+new Date(x.Until*1000).toLocaleTimeString():'Available',esc(reasons[x.Reason]||'')]]
   td.innerHTML='<div class="columns">'+parts.map(([title,...lines])=>'<section><strong>'+title+'</strong>'+lines.filter(Boolean).map(l=>'<div>'+l+'</div>').join('')+'</section>').join('')+'</div>'
@@ -241,14 +248,14 @@ async function settings(Path=''){
 }
 $('time').before($('query'),button('▤ Glossary','',glossary),button('⚙ Settings','',()=>settings()))
 document.querySelector('main nav').prepend($('stats'))
-function ask(title,content,submit,destructive=false,match=null){
+function ask(title,content,submit,destructive=false){
  const dialog=$('decision')
  dialog.innerHTML='<form method="dialog"><h2 id="question">'+esc(title)+'</h2>'+content+
  '<footer><button value="cancel" formnovalidate autofocus>'+(submit?'Cancel':'Close')+'</button>'+
  (submit?'<button value="apply" class="primary '+(destructive?'danger':'')+'">'+esc(submit)+'</button>':'')+'</footer></form>'
  const form=dialog.firstElementChild
- if(match!==null){
-  const check=()=>form.querySelector('[value=apply]').disabled=!form.elements.stopped.checked||form.elements.branch.value!==match
+ if(form.elements.stopped){
+  const check=()=>form.querySelector('[value=apply]').disabled=!form.elements.stopped.checked
   form.oninput=check;check()
  }
  dialog.returnValue='cancel'
@@ -281,18 +288,18 @@ async function act(Op,selection){
  if(Op==='create')body+='<label>Branch<input name="newBranch" type="text" required></label>'
  if(Op==='trust')body+='<p>Permission covers all current and future recipes on every branch, including external contributions, until revoked.</p>'
  const manual=Op==='destroy'||Op==='remove'
- const match=targets[0].branch==='(detached)'?targets[0].path:targets[0].branch
+ const confirmation=targets[0].branch==='(detached)'?targets[0].path:targets[0].branch
  if(destructive)body+='<p>Archive evidence and remove the checkout. Project cleanup may delete services and volumes. Remote branches are preserved.</p>'
  if(Op==='cleanup')body+='<p>Local branches will be deleted.</p>'
  if(Op==='destroy'&&targets[0].branch!=='(detached)')body+='<label><input type="checkbox" name="deleteBranch"> Also delete local branch</label>'
- if(manual)body+='<p>Review · '+esc(targets[0].ReviewStatus||targets[0].Reason)+'</p><label><input type="checkbox" name="stopped" required> I stopped all sessions and accept the loss of local data.</label><label>Type <code>'+esc(match)+'</code> to confirm<input type="text" name="branch" autocomplete="off" required></label>'
- const answer=await ask(title,body,title,destructive,manual?match:null)
+ if(manual)body+='<p>Review · '+esc(targets[0].ReviewStatus||targets[0].Reason)+'</p><label><input type="checkbox" name="stopped" required> I stopped all sessions'+(targets[0].Dirty?' and accept losing uncommitted changes':'')+'.</label>'
+ const answer=await ask(title,body,title,destructive)
  if(!answer)return
  $('log').textContent=''
  try{
   for(const [index,x] of targets.entries()){
    loading(title+' · '+x.branch+' ('+(index+1)+'/'+targets.length+')')
-   const req={Op,Prepared:x.Prepared,Unpublished:x.Unpublished,Revision:x.Revision,Dirty:x.Dirty,DeleteBranch:answer.has('deleteBranch'),Branch:answer.get('newBranch')||'',Approve:!x.Trusted,Revoke:x.Trusted,Profile:answer.get('profile')||'',ForceRelease:Op==='release',Owner:x.Agent,Until:x.Until,Path:x.path,Head:x.head,ID:x.ID,Confirm:answer.get('branch')||'',Stopped:answer.has('stopped')}
+   const req={Op,Prepared:x.Prepared,Unpublished:x.Unpublished,Revision:x.Revision,Dirty:x.Dirty,DeleteBranch:answer.has('deleteBranch'),Branch:answer.get('newBranch')||'',Approve:!x.Trusted,Revoke:x.Trusted,Profile:answer.get('profile')||'',ForceRelease:Op==='release',Owner:x.Agent,Until:x.Until,Path:x.path,Head:x.head,ID:x.ID,Confirm:manual?confirmation:'',Stopped:answer.has('stopped')}
    try{
     try{await api(req)}catch(e){
      if(Op!=='destroy'||!e.message.startsWith('archive failed:'))throw e

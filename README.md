@@ -159,6 +159,8 @@ Redémarrez le navigateur. Lancez `arb dashboard` avec la redirection localhost 
 
 Dans le bandeau, recherchez une branche ou un chemin. Dépliez une ligne pour voir Git, l’environnement et la réservation. Le menu ⋯ donne accès aux actions. Dans Settings, consultez la provenance des valeurs et réinitialisez les préférences personnelles. Redémarrez le serveur après un changement de port.
 
+La Primary reste en tête du projet. Cliquez sur l’URL pour ouvrir l’environnement ou sur Copy pour la copier. La date de création figure dans le détail Git. Pour Remove et Delete, confirmez l’arrêt des sessions puis validez. Delete conserve la branche locale sauf choix explicite.
+
 ![Détail d’une worktree liée](docs/demo/dashboard.png)
 
 En cas d’erreur, vérifiez `dashboard.log` dans le dossier de données et le port choisi. Sans session, le test suivant doit renvoyer HTTP 403.

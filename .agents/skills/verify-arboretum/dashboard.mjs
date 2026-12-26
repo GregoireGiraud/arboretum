@@ -24,6 +24,11 @@ export async function dashboard(root,env,dir,guard) {
  mkdirSync(d,{recursive:true})
  run('certutil','-A','-d','sql:'+d,'-n','Arboretum','-t','C,,','-i',ca+'/rootCA.pem')
  }
+ const primary=env.HOME+'/projects/cedar'
+ writeFileSync(primary+'/arboretum.toml',`[primary]
+status = ["echo", '{"state":"running","url":"https://cedar.localhost/"}']
+`)
+ arb('trust',primary,'--approve')
  const branch='demo/remove'
  const checkout=arb('create',branch,'--git-only').trim()
  assert(checkout.startsWith(env.WT_HOME+'/'))
@@ -57,6 +62,16 @@ export async function dashboard(root,env,dir,guard) {
  assert.deepEqual(await page.evaluate(()=>[0,3600,3601,3900,86400,86401,172800,172801,259200].map(s=>ago(500000-s,500000))),
   ['0 min ago','60 min ago','1h00min ago','1h05min ago','24h00min ago','24h ago','48h ago','2d ago','3d ago'])
  for(const label of ['1h25min ago','25h ago','2d ago'])await page.getByText(label,{exact:true}).waitFor()
+ await page.locator('a[href="https://cedar.localhost/"]').waitFor()
+ await page.screenshot({path:dir+'/url.png'})
+ await page.locator('th[data-key=branch]').click()
+ assert.match(await page.locator('tbody tr').first().innerText(),/Primary/)
+ assert.equal(await page.locator('th[data-key=Created]').count(),0)
+ await page.context().grantPermissions(['clipboard-read','clipboard-write'])
+ await page.getByRole('button',{name:'Copy URL'}).click()
+ assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'https://cedar.localhost/')
+ await page.screenshot({path:dir+'/sort.png'})
+ await page.locator('th[data-key=branch]').click()
  await page.screencast.start({path:dir+'/dashboard.webm'})
  await page.waitForTimeout(1800)
  await page.locator('#filter').selectOption({label:'Linked'})
@@ -110,10 +125,9 @@ export async function dashboard(root,env,dir,guard) {
  await page.locator('#progress').waitFor({state:'hidden'})
  await row.locator('.more').click()
  await dialog.getByText(/Delete worktree/).click()
- await dialog.locator('[name=stopped]').check()
- await dialog.locator('[name=branch]').fill('wrong')
+ assert.equal(await dialog.locator('[name=branch]').count(),0)
  assert(await dialog.locator('[value=apply]').isDisabled())
- await dialog.locator('[name=branch]').fill(branch)
+ await dialog.locator('[name=stopped]').check()
  await page.screenshot({path:dir+'/delete.png'})
  await page.waitForTimeout(2000)
  // Change an already dirty file after confirmation and require a fresh preview.
@@ -124,7 +138,6 @@ export async function dashboard(root,env,dir,guard) {
  await row.locator('.more').click()
  await dialog.getByText(/Delete worktree/).click()
  await dialog.locator('[name=stopped]').check()
- await dialog.locator('[name=branch]').fill(branch)
  await dialog.locator('[value=apply]').click()
  await page.getByText(/Delete worktree completed/).waitFor()
  assert(!existsSync(checkout))

@@ -161,6 +161,10 @@ Dans le bandeau, recherchez une branche ou un chemin. Dépliez une ligne pour vo
 
 La Primary reste en tête du projet. Cliquez sur l’URL pour ouvrir l’environnement ou sur Copy pour la copier. La date de création figure dans le détail Git. Pour Remove et Delete, confirmez l’arrêt des sessions puis validez. Delete conserve la branche locale sauf choix explicite.
 
+Les actions du menu continuent sur le serveur, même après rechargement de la page. La ligne indique si l’action attend ou s’exécute. Le tableau accepte trois exécutions simultanées et met en attente les actions qui partagent un verrou de dépôt. Une deuxième action sur la même worktree est refusée. Le dernier résultat de chaque worktree reste visible deux minutes dans la session. Si l’archivage échoue, examinez l’erreur avant de confirmer la perte des preuves.
+
+`arb dashboard stop` refuse les nouvelles actions, annule celles en attente et attend la fin des actions démarrées. Aucun historique ne survit à l’arrêt. Les commandes CLI restent synchrones.
+
 ![Détail d’une worktree liée](docs/demo/dashboard.png)
 
 En cas d’erreur, vérifiez `dashboard.log` dans le dossier de données et le port choisi. Sans session, le test suivant doit renvoyer HTTP 403.

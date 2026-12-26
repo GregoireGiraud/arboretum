@@ -103,6 +103,8 @@ func (a *Engine) dashboard(mode string) error {
 	defer control.Close()
 	os.Chmod(sock, 0600)
 	var tickets, sessions sync.Map
+	var queue dashboardQueue
+	defer queue.stop()
 	mux := http.NewServeMux()
 	tmpl := template.Must(template.New("home").Parse(page))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -152,19 +154,14 @@ func (a *Engine) dashboard(mode string) error {
 		engine := *a
 		engine.cfg = cfg
 		a := &engine
-		var input struct {
-			Changes                              map[string]*string
-			Approve, Revoke, DeleteBranch, Dirty bool
-			Prepared                             bool
-			Unpublished                          int
-			Branch, Revision                     string
-			Op, Path, ID, Head, Profile, Confirm string
-			Skip, Stopped, ForceRelease          bool
-			Owner                                string
-			Until                                int64
-		}
+		var input dashboardRequest
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&input) != nil {
 			deny()
+			return
+		}
+		agent := "dashboard-" + digest(cookie.Value)[:10]
+		if input.Op == "jobs" {
+			json.NewEncoder(w).Encode(queue.status(agent))
 			return
 		}
 		if input.Op == "settings" {
@@ -215,7 +212,7 @@ func (a *Engine) dashboard(mode string) error {
 				jobs.Go(func() {
 					defer func() { <-slots }()
 					a.inspect(&rows[i])
-					rows[i].Actions = availableActions(rows[i], "dashboard-"+digest(cookie.Value)[:10])
+					rows[i].Actions = availableActions(rows[i], agent)
 				})
 			}
 			jobs.Wait()
@@ -227,30 +224,17 @@ func (a *Engine) dashboard(mode string) error {
 			return
 		}
 		x, e := a.selectTree(input.Path, Options{}, false)
-		if e != nil || x.ID != input.ID || x.Head != input.Head || (input.Op == "destroy" || input.Op == "remove") && (!input.Stopped || input.Prepared != x.Prepared || input.Unpublished != x.Unpublished || input.Revision != x.Revision || input.Dirty != x.Dirty || input.Owner != x.Agent || input.Until != x.Until) {
-			deny()
+		if e != nil || x.Path != input.Path || x.ID != input.ID || x.Head != input.Head {
+			http.Error(w, "checkout changed, refresh and confirm again", 409)
 			return
 		}
-		if input.Op == "release" && (!input.ForceRelease || input.Owner != x.Agent || input.Until != x.Until) {
-			http.Error(w, "Refresh and confirm the current reservation override", 409)
+		job, err := queue.submit(agent, x, input, func(req dashboardRequest) error { return a.executeDashboard(req, agent) })
+		if err != nil {
+			http.Error(w, err.Error(), 409)
 			return
 		}
-		if input.Op == "create" {
-			if x.Kind != "Primary" {
-				deny()
-				return
-			}
-			e = a.create(x, input.Branch, Options{})
-		} else {
-			agent := "dashboard-" + digest(cookie.Value)[:10]
-			d, _ := time.ParseDuration(a.cfg.Reservation.Duration)
-			e = a.action(x, input.Op, Options{Approve: input.Approve, Revoke: input.Revoke, DeleteBranch: input.DeleteBranch, Agent: agent, Duration: d, ForceRelease: input.ForceRelease, Profile: input.Profile, Confirm: input.Confirm, Apply: input.Skip})
-		}
-		if e != nil {
-			http.Error(w, e.Error(), 409)
-			return
-		}
-		fmt.Fprint(w, "{}")
+		w.WriteHeader(http.StatusAccepted)
+		json.NewEncoder(w).Encode(job)
 	})
 	server := http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan struct{})
@@ -265,6 +249,7 @@ func (a *Engine) dashboard(mode string) error {
 			fmt.Fscanln(c, &command)
 			switch command {
 			case "stop!":
+				queue.stop()
 				server.Shutdown(context.Background())
 				json.NewEncoder(c).Encode("Stopped")
 				c.Close()

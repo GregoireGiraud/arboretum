@@ -57,7 +57,7 @@ dialog{width:min(720px,94vw);padding:20px}dialog footer{position:sticky;bottom:0
 <nav><input id="query" type="search" placeholder="Search projects, branches and paths" oninput="draw()">
 <select id="filter" onchange="draw()"><option>All</option><option>Running</option><option>Stopped</option><option>Reserved</option><option>Cleanup</option><option>Dirty</option><option>Primary</option><option>Linked</option></select>
 <select id="profile" onchange="draw()"></select><select id="review" onchange="draw()"><option value="">All reviews</option><option>open</option><option>opened</option><option>merged</option><option>closed</option></select><select id="project" onchange="draw()"></select></nav>
-<nav id="bulk"></nav><div id="log" role="status"></div><section id="rows"></section></main>
+<nav id="bulk"></nav><div id="log" role="status"></div><div id="results" role="status"></div><section id="rows"></section></main>
 
 <dialog id="decision" aria-labelledby="question"></dialog><div role="status" id="progress" hidden></div>
 <script>
@@ -94,25 +94,21 @@ const reasons={
 const badge=(label,tone)=>'<span class="badge '+(tone||'')+'">'+esc(label)+'</span>'
 const tones=new Map(Object.entries({running:'good',stopped:'',error:'bad',failed:'bad',open:'info',opened:'info',merged:'merged',closed:'bad',eligible:'good',dirty:'warn',reserved:'info',locked:'warn'}))
 const state=v=>badge(v,tones.get(v))
-let busy=false
-function loading(message){
- busy=Boolean(message)
- $('progress').hidden=!busy
- $('progress').textContent=message||''
- for(const el of document.querySelectorAll('header,main,aside'))el.inert=busy
- document.body.setAttribute('aria-busy',String(busy))
-}
+let refreshVersion=0
 async function refresh(){
- if(busy)return
  $('log').textContent=''
- try{await reload()}finally{loading('')}
+ await reload()
 }
 async function reload(){
- loading('Refreshing projects and worktrees…')
-
-
+ const version=++refreshVersion
+ $('progress').hidden=false
+ $('progress').textContent='Refreshing projects and worktrees…'
  try{
- items=await api({Op:'list'});selected.clear()
+ const rows=await api({Op:'list'})
+ if(version!==refreshVersion)return
+ const chosen=new Set([...selected].map(x=>x.ID))
+ items=rows
+ selected=new Set(items.filter(x=>chosen.has(x.ID)))
  let projects=[...new Set(items.map(x=>x.project))]
  const profiles=[...new Set(items.flatMap(x=>x.ProfilesAvailable||[]))]
  const pf=$('profile'),last=pf.value;pf.replaceChildren(new Option('All profiles',''),...profiles.map(v=>new Option(v,v)));if(profiles.includes(last))pf.value=last
@@ -124,6 +120,7 @@ async function reload(){
  for(const btn of $('stats').children)btn.onclick=()=>{$('filter').value=btn.dataset.filter;draw()}
  draw()
  }catch(e){$('log').textContent+='Refresh failed: '+e.message}
+ finally{if(version===refreshVersion)$('progress').hidden=true}
 }
 function draw(){
  for(const btn of $('stats').children)btn.setAttribute('aria-pressed',String(btn.dataset.filter===$('filter').value))
@@ -144,12 +141,13 @@ function draw(){
  for(const x of group){
  const r=d.querySelector('tbody').insertRow()
 
+ const pending=running.get(x.path)
  const active=opened===x.path
  if(active)r.className='current'
  const cells=[x.ID?'<input type="checkbox" aria-label="Select" '+(selected.has(x)?'checked':'')+'>':'',
  '<button class="link" aria-expanded="'+active+'">'+(active?'▾ ':'▸ ')+'<code>'+esc(x.branch)+'</code></button>'+(x.Dirty?' <b title="Dirty" style="color:var(--gold)">●</b>':'')+(x.URL?'<div class="preview"><a target="_blank" rel="noopener" href="'+esc(x.URL)+'">'+esc(x.URL)+'</a> <button class="copy" aria-label="Copy URL">Copy</button></div>':''),
- x.kind==='Primary'?'<em>◆ Primary</em>':'↳ Linked',ago(x.Activity),state(x.State),x.Agent?badge(x.Agent,'info'):'—',x.Forge?state(x.Forge):'—',
- x.Memory?Math.round(x.Memory/1048576)+' MB':'—',x.kind==='Primary'?'—':state(x.Reason),x.ID?'<button class="more" aria-label="Actions">⋯</button>':'']
+ x.kind==='Primary'?'<em>◆ Primary</em>':'↳ Linked',ago(x.Activity),pending?badge(jobLabel(pending),'info'):state(x.State),x.Agent?badge(x.Agent,'info'):'—',x.Forge?state(x.Forge):'—',
+ x.Memory?Math.round(x.Memory/1048576)+' MB':'—',x.kind==='Primary'?'—':state(x.Reason),x.ID&&!pending?'<button class="more" aria-label="Actions">⋯</button>':'']
  r.innerHTML=cells.map(c=>'<td>'+c+'</td>').join('')
  r.onclick=e=>{
   if(e.target.closest('a'))return
@@ -188,7 +186,7 @@ const actions={
  remove:['− Remove','danger','Remove a clean checkout and keep its branch.'],
  destroy:['✕ Delete worktree','danger','Discard local changes and associated resources.']
 }
-function operations(x){return x.Actions||[]}
+function operations(x){return running.has(x.path)?[]:x.Actions||[]}
 function button(label,tone,fn){
  const b=document.createElement('button');b.type='button';b.className=tone;b.textContent=label;b.onclick=fn;return b
 }
@@ -266,7 +264,6 @@ function ask(title,content,submit,destructive=false){
 }
 async function act(Op,selection){
 
- if(busy)return
  const allowed=x=>operations(x).includes(Op)&&(Op!=='cleanup'||x.Reason==='eligible')
  const targets=selection.filter(allowed)
  const destructive=['destroy','cleanup','remove'].includes(Op)
@@ -288,7 +285,6 @@ async function act(Op,selection){
  if(Op==='create')body+='<label>Branch<input name="newBranch" type="text" required></label>'
  if(Op==='trust')body+='<p>Permission covers all current and future recipes on every branch, including external contributions, until revoked.</p>'
  const manual=Op==='destroy'||Op==='remove'
- const confirmation=targets[0].branch==='(detached)'?targets[0].path:targets[0].branch
  if(destructive)body+='<p>Archive evidence and remove the checkout. Project cleanup may delete services and volumes. Remote branches are preserved.</p>'
  if(Op==='cleanup')body+='<p>Local branches will be deleted.</p>'
  if(Op==='destroy'&&targets[0].branch!=='(detached)')body+='<label><input type="checkbox" name="deleteBranch"> Also delete local branch</label>'
@@ -296,23 +292,59 @@ async function act(Op,selection){
  const answer=await ask(title,body,title,destructive)
  if(!answer)return
  $('log').textContent=''
+ for(const x of targets){
+  await submit({Op,Prepared:x.Prepared,Unpublished:x.Unpublished,Revision:x.Revision,Dirty:x.Dirty,DeleteBranch:answer.has('deleteBranch'),Branch:answer.get('newBranch')||'',Approve:!x.Trusted,Revoke:x.Trusted,Profile:answer.get('profile')||'',ForceRelease:Op==='release',Owner:x.Agent,Until:x.Until,Path:x.path,Head:x.head,ID:x.ID,Confirm:destructive?(x.branch==='(detached)'?x.path:x.branch):'',Stopped:answer.has('stopped')})
+ }
+}
+const running=new Map()
+const jobLabel=j=>actions[j.Op][0].slice(2)+' · '+j.State
+async function submit(req){
  try{
-  for(const [index,x] of targets.entries()){
-   loading(title+' · '+x.branch+' ('+(index+1)+'/'+targets.length+')')
-   const req={Op,Prepared:x.Prepared,Unpublished:x.Unpublished,Revision:x.Revision,Dirty:x.Dirty,DeleteBranch:answer.has('deleteBranch'),Branch:answer.get('newBranch')||'',Approve:!x.Trusted,Revoke:x.Trusted,Profile:answer.get('profile')||'',ForceRelease:Op==='release',Owner:x.Agent,Until:x.Until,Path:x.path,Head:x.head,ID:x.ID,Confirm:manual?confirmation:'',Stopped:answer.has('stopped')}
-   try{
-    try{await api(req)}catch(e){
-     if(Op!=='destroy'||!e.message.startsWith('archive failed:'))throw e
-     $('progress').hidden=true
-     if(!await ask('Evidence could not be archived','<p>'+esc(e.message)+'</p><p>Permanently discard evidence for '+esc(x.branch)+'?</p>','Discard evidence and delete',true))throw e
-     loading('Deleting '+x.branch+'…')
-     await api({...req,Skip:true})
-    }
-    $('log').textContent+=x.branch+' · '+title+' completed\n'
-   }catch(e){$('log').textContent+=x.branch+' · '+e.message+'\n'}
+  const job=await api(req)
+  running.set(job.Path,job)
+  draw()
+  poll()
+ }catch(e){$('log').textContent+=req.Path+' · '+e.message+'\n'}
+}
+async function retryArchive(job){
+ const x=items.find(x=>x.path===job.Path)
+ if(!x)return refresh()
+ if(await ask('Evidence could not be archived','<p>'+esc(job.Error)+'</p><p>Permanently discard evidence for '+esc(job.Branch)+' at '+esc(job.Path)+'?</p>','Discard evidence and delete',true)){
+  await submit({Op:'destroy',Retry:job.Key,Path:x.path,ID:x.ID,Head:x.head})
+ }
+}
+let timer,pollVersion=0,lastStatus='',seen=new Set()
+async function poll(){
+ clearTimeout(timer)
+ const version=++pollVersion
+ try{
+  const jobs=await api({Op:'jobs'})
+  if(version!==pollVersion)return
+  const signature=JSON.stringify(jobs)
+  if(signature===lastStatus)return
+  lastStatus=signature
+  const currentKeys=new Set(jobs.filter(j=>['queued','running'].includes(j.State)).map(j=>j.Key))
+  const finished=[...running.values()].some(j=>!currentKeys.has(j.Key))
+  running.clear()
+  const results=$('results')
+  results.replaceChildren()
+  const latest=new Map(jobs.map(j=>[j.Path,j.Key]))
+  for(const j of jobs){
+   if(latest.get(j.Path)!==j.Key)continue
+   if(['queued','running'].includes(j.State)){running.set(j.Path,j);continue}
+   const line=document.createElement('div')
+   line.textContent=j.Branch+' · '+actions[j.Op][0].slice(2)+(j.Error?' failed · '+j.Error:' '+j.State)
+   line.title=j.Path
+   line.className=j.Error?'danger':'good'
+   if(j.Retryable)line.append(button('Review archive failure','danger',()=>retryArchive(j)))
+   results.append(line)
   }
-  await reload()
- }finally{loading('')}
+  draw()
+  if(finished||jobs.some(j=>!currentKeys.has(j.Key)&&!seen.has(j.Key)))reload()
+  seen=new Set(jobs.map(j=>j.Key))
+ }catch(e){$('log').textContent='Action status unavailable: '+e.message}
+ finally{if(version===pollVersion)timer=setTimeout(poll,running.size?600:2500)}
 }
 refresh()
+poll()
 </script></html>

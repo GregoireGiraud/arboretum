@@ -25,13 +25,17 @@ export async function dashboard(root,env,dir,guard) {
  run('certutil','-A','-d','sql:'+d,'-n','Arboretum','-t','C,,','-i',ca+'/rootCA.pem')
  }
  const primary=env.HOME+'/projects/cedar'
- writeFileSync(primary+'/arboretum.toml',`[primary]
+ writeFileSync(primary+'/arboretum.toml',`bootstrap = ["true"]
+clean = ["sleep","6"]
+[primary]
+up = ["true"]
 status = ["echo", '{"state":"running","url":"https://cedar.localhost/"}']
 `)
  arb('trust',primary,'--approve')
  const branch='demo/remove'
  const checkout=arb('create',branch,'--git-only').trim()
  assert(checkout.startsWith(env.WT_HOME+'/'))
+ arb('bootstrap',branch)
  arb('reserve',branch,'--agent','Demo')
  // Simulate older activity only in the isolated demo repository.
  for(const [path,minutes] of [[checkout,85],[env.HOME+'/projects/cedar',1550],[env.HOME+'/linked/menu',3100]]){
@@ -111,8 +115,9 @@ status = ["echo", '{"state":"running","url":"https://cedar.localhost/"}']
   await route.continue()
  })
  await dialog.locator('[value=apply]').click()
- await page.locator('#progress').waitFor()
- assert(await page.locator('main').evaluate(el=>el.inert))
+ assert(!await page.locator('main').evaluate(el=>el.inert))
+ await page.getByText(/Release completed/).waitFor()
+ assert(await row.locator('input').isChecked())
  await page.locator('#progress').waitFor({state:'hidden'})
  await row.locator('input').check()
  await bulk.getByText(/Cleanup/).click()
@@ -134,12 +139,26 @@ status = ["echo", '{"state":"running","url":"https://cedar.localhost/"}']
  writeFileSync(checkout+'/.verify/evidence/demo.txt','preserve latest')
  await dialog.locator('[value=apply]').click()
  await page.locator('#progress').waitFor({state:'hidden'})
+ await page.getByText(/changed, review before removing/).waitFor()
+ await page.locator('#progress').waitFor({state:'hidden'})
  assert(existsSync(checkout))
  await row.locator('.more').click()
  await dialog.getByText(/Delete worktree/).click()
  await dialog.locator('[name=stopped]').check()
  await dialog.locator('[value=apply]').click()
+ await page.getByText(/Delete worktree · running/).waitFor()
+ await page.screenshot({path:dir+'/pending.png'})
+ await page.reload()
+ await page.getByText(/Delete worktree · running/).waitFor()
+ await page.locator('#query').fill('feature/search')
+ await page.locator('th[data-key=branch]').click()
+ await row.locator('.more').click()
+ await dialog.getByText(/▶ Start/).click()
+ await dialog.locator('[value=apply]').click()
+ await page.getByText(/Start completed/).waitFor()
+ assert(existsSync(checkout))
  await page.getByText(/Delete worktree completed/).waitFor()
+ assert.equal(await page.locator('#query').inputValue(),'feature/search')
  assert(!existsSync(checkout))
  assert(!JSON.parse(arb('list','--json')).some(row=>row.branch===branch))
  const archives=env.XDG_DATA_HOME+'/arboretum/archives'
